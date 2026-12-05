@@ -18,6 +18,7 @@ public:
     sf::Vector2f pos;
     float radius;
     bool alive = true;
+    float hp = 0.f;
 
     Entity(float x, float y, float r, sf::Color color) : pos(x, y), radius(r) {
         shape.setRadius(r);
@@ -38,6 +39,42 @@ public:
     }
 };
 
+class Projectile {
+public:
+    sf::CircleShape shape;
+    sf::Vector2f pos;
+    sf::Vector2f velocity;
+    float damage = 5.f;
+    bool alive = true;
+
+    Projectile(sf::Vector2f startPos, sf::Vector2f targetPos) {
+        pos = startPos;
+        shape.setRadius(5.f);
+        shape.setOrigin(sf::Vector2f(5.f, 5.f));
+        shape.setFillColor(sf::Color::Yellow);
+        shape.setPosition(pos);
+
+        sf::Vector2f dir = targetPos - startPos;
+        float len = std::sqrt(dir.x * dir.x + dir.y * dir.y);
+        if (len > 0) dir /= len;
+
+        float speed = 400.f;
+        velocity = dir * speed;
+    }
+
+    void update(float dt) {
+        pos += velocity * dt;
+        shape.setPosition(pos);
+    }
+
+    bool collidesWith(const Entity& other) const {
+        float dx = pos.x - other.pos.x;
+        float dy = pos.y - other.pos.y;
+        float dist = std::sqrt(dx * dx + dy * dy);
+        return dist < (5.f + other.radius);
+    }
+};
+
 class Player : public Entity {
 public:
     float speed = 250.f;
@@ -45,10 +82,17 @@ public:
     float maxHp = 100.f;
     float invulnerabilityTimer = 0.f;
 
-    Player(float x, float y) : Entity(x, y, 15.f, sf::Color::Blue) {}
+    float shootCooldown = 0.f;
+    float shootInterval = 1.0f;
+
+    Player(float x, float y) : Entity(x, y, 15.f, sf::Color::Blue) {
+        this->hp = 100.f;
+        this->maxHp = 100.f;
+    }
 
     void update(float dt, sf::Vector2f) override {
         if (invulnerabilityTimer > 0) invulnerabilityTimer -= dt;
+        if (shootCooldown > 0) shootCooldown -= dt;
 
         sf::Vector2f dir(0.f, 0.f);
         if (sf::Keyboard::isKeyPressed(sf::Keyboard::Key::W)) dir.y -= 1;
@@ -82,6 +126,7 @@ public:
     Slime(float x, float y) : Entity(x, y, 18.f, sf::Color::Green) {
         std::uniform_real_distribution<float> dist(-1.f, 1.f);
         dir = sf::Vector2f(dist(rng), dist(rng));
+        hp = 15.f;
     }
 
     void update(float dt, sf::Vector2f) override {
@@ -105,7 +150,9 @@ class Runner : public Entity {
 public:
     float speed = 180.f;
 
-    Runner(float x, float y) : Entity(x, y, 14.f, sf::Color::Red) {}
+    Runner(float x, float y) : Entity(x, y, 14.f, sf::Color::Red) {
+        hp = 25.f;
+    }
 
     void update(float dt, sf::Vector2f playerPos) override {
         sf::Vector2f dir = playerPos - pos;
@@ -122,7 +169,9 @@ public:
     float speed = 100.f;
     float attackCooldown = 0.f;
 
-    Brute(float x, float y) : Entity(x, y, 22.f, sf::Color(255, 140, 0)) {}
+    Brute(float x, float y) : Entity(x, y, 22.f, sf::Color(255, 140, 0)) {
+        hp = 50.f; 
+    }
 
     void update(float dt, sf::Vector2f playerPos) override {
         if (attackCooldown > 0) attackCooldown -= dt;
@@ -140,10 +189,11 @@ public:
     sf::RenderWindow window;
     std::unique_ptr<Player> player;
     std::vector<std::unique_ptr<Entity>> enemies;
+    std::vector<Projectile> projectiles;
     sf::RectangleShape healthBar, healthBarBg;
     bool gameOver = false;
 
-    Game() : window(sf::VideoMode({ (unsigned)WINDOW_W, (unsigned)WINDOW_H }), "Roguelike - Enemy Test") {
+    Game() : window(sf::VideoMode({ (unsigned)WINDOW_W, (unsigned)WINDOW_H }), "Roguelike - Shooting Test") {
         window.setFramerateLimit(60);
 
         player = std::make_unique<Player>(WINDOW_W / 2.f, WINDOW_H / 2.f);
@@ -197,7 +247,9 @@ private:
         player->pos = sf::Vector2f(WINDOW_W / 2.f, WINDOW_H / 2.f);
         player->hp = player->maxHp;
         player->invulnerabilityTimer = 0;
+        player->shootCooldown = 0;
         gameOver = false;
+        projectiles.clear();
 
         enemies.clear();
         std::uniform_real_distribution<float> xDist(100.f, WINDOW_W - 100.f);
@@ -207,7 +259,6 @@ private:
         for (int i = 0; i < 2; ++i) enemies.push_back(std::make_unique<Brute>(xDist(rng), yDist(rng)));
     }
 
-    //физика для врагов, чтобы не слипались в кучу
     void resolveEnemyCollisions() {
         for (size_t i = 0; i < enemies.size(); ++i) {
             if (!enemies[i]->alive) continue;
@@ -237,6 +288,24 @@ private:
         }
     }
 
+    Entity* getNearestEnemy() {
+        Entity* nearest = nullptr;
+        float minDistSq = 9999999.f;
+
+        for (auto& e : enemies) {
+            if (!e->alive) continue;
+            float dx = e->pos.x - player->pos.x;
+            float dy = e->pos.y - player->pos.y;
+            float distSq = dx * dx + dy * dy;
+
+            if (distSq < minDistSq) {
+                minDistSq = distSq;
+                nearest = e.get();
+            }
+        }
+        return nearest;
+    }
+
     void update(float dt) {
         if (gameOver) return;
 
@@ -247,6 +316,42 @@ private:
         if (player->pos.y < WALL_THICKNESS + player->radius) player->pos.y = WALL_THICKNESS + player->radius;
         if (player->pos.y > WINDOW_H - WALL_THICKNESS - player->radius) player->pos.y = WINDOW_H - WALL_THICKNESS - player->radius;
         player->shape.setPosition(player->pos);
+
+        // стрельба по вражинам
+        if (sf::Keyboard::isKeyPressed(sf::Keyboard::Key::Space) && player->shootCooldown <= 0.f) {
+            Entity* target = getNearestEnemy();
+            if (target != nullptr) {
+                projectiles.emplace_back(player->pos, target->pos);
+                player->shootCooldown = player->shootInterval;
+            }
+        }
+
+        for (auto& p : projectiles) {
+            if (!p.alive) continue;
+            p.update(dt);
+
+            if (p.pos.x < 0 || p.pos.x > WINDOW_W || p.pos.y < 0 || p.pos.y > WINDOW_H) {
+                p.alive = false;
+                continue;
+            }
+
+            for (auto& e : enemies) {
+                if (!e->alive) continue;
+                if (p.collidesWith(*e)) {
+                    p.alive = false;
+                    e->hp -= p.damage;
+
+                    if (e->hp <= 0) {
+                        e->alive = false;
+                    }
+                    break;
+                }
+            }
+        }
+
+        projectiles.erase(std::remove_if(projectiles.begin(), projectiles.end(),
+            [](const Projectile& p) { return !p.alive; }), projectiles.end());
+
 
         for (auto& e : enemies) {
             if (!e->alive) continue;
@@ -259,11 +364,11 @@ private:
                     player->invulnerabilityTimer = 1.5f;
                 }
                 else if (dynamic_cast<Runner*>(e.get())) {
-                    player->hp -= 15.f;
+                    player->hp -= 25.f;
                     player->invulnerabilityTimer = 0.8f;
                 }
                 else {
-                    player->hp -= 5.f;
+                    player->hp -= 15.f;
                     player->invulnerabilityTimer = 0.5f;
                 }
                 if (player->hp <= 0) {
@@ -289,6 +394,10 @@ private:
         wall.setSize(sf::Vector2f(WALL_THICKNESS, WINDOW_H));
         wall.setPosition(sf::Vector2f(0.f, 0.f)); window.draw(wall);
         wall.setPosition(sf::Vector2f(WINDOW_W - WALL_THICKNESS, 0.f)); window.draw(wall);
+
+        for (auto& p : projectiles) {
+            if (p.alive) window.draw(p.shape);
+        }
 
         for (auto& e : enemies) if (e->alive) e->draw(window);
         if (!gameOver) player->draw(window);
