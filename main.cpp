@@ -207,6 +207,36 @@ private:
         for (int i = 0; i < 2; ++i) enemies.push_back(std::make_unique<Brute>(xDist(rng), yDist(rng)));
     }
 
+    //физика для врагов, чтобы не слипались в кучу
+    void resolveEnemyCollisions() {
+        for (size_t i = 0; i < enemies.size(); ++i) {
+            if (!enemies[i]->alive) continue;
+            for (size_t j = i + 1; j < enemies.size(); ++j) {
+                if (!enemies[j]->alive) continue;
+
+                Entity* e1 = enemies[i].get();
+                Entity* e2 = enemies[j].get();
+
+                sf::Vector2f delta = e2->pos - e1->pos;
+                float distSq = delta.x * delta.x + delta.y * delta.y;
+                float minDist = e1->radius + e2->radius;
+
+                if (distSq < minDist * minDist && distSq > 0.0001f) {
+                    float dist = std::sqrt(distSq);
+                    sf::Vector2f normal = delta / dist;
+                    float overlap = minDist - dist;
+                    sf::Vector2f pushVec = normal * (overlap * 0.5f);
+
+                    e1->pos -= pushVec;
+                    e2->pos += pushVec;
+
+                    e1->shape.setPosition(e1->pos);
+                    e2->shape.setPosition(e2->pos);
+                }
+            }
+        }
+    }
+
     void update(float dt) {
         if (gameOver) return;
 
@@ -242,6 +272,8 @@ private:
                 }
             }
         }
+
+        resolveEnemyCollisions();
 
         healthBar.setSize(sf::Vector2f(200.f * (player->hp / player->maxHp), 20.f));
         healthBar.setFillColor(player->hp > 50 ? sf::Color::Green : player->hp > 20 ? sf::Color::Yellow : sf::Color::Red);
