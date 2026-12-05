@@ -1,20 +1,287 @@
 #include <SFML/Graphics.hpp>
+#include <vector>
+#include <memory>
+#include <random>
+#include <cmath>
+#include <algorithm>
+#include <optional>
 
-int main()
-{
-    sf::RenderWindow window(sf::VideoMode({ 800, 600 }), "SFML Test");
+const float WINDOW_W = 800;
+const float WINDOW_H = 600;
+const float WALL_THICKNESS = 20;
 
-    while (window.isOpen())
-    {
-        while (const std::optional event = window.pollEvent())
-        {
-            if (event->is<sf::Event::Closed>())
-                window.close();
-        }
+std::mt19937 rng(std::random_device{}());
 
-        window.clear(sf::Color::White);
-        window.display();
+class Entity {
+public:
+    sf::CircleShape shape;
+    sf::Vector2f pos;
+    float radius;
+    bool alive = true;
+
+    Entity(float x, float y, float r, sf::Color color) : pos(x, y), radius(r) {
+        shape.setRadius(r);
+        shape.setOrigin(sf::Vector2f(r, r));
+        shape.setFillColor(color);
+        shape.setPosition(pos);
     }
 
+    virtual ~Entity() = default;
+    virtual void update(float dt, sf::Vector2f playerPos) = 0;
+    virtual void draw(sf::RenderWindow& window) { window.draw(shape); }
+
+    bool collidesWith(const Entity& other) const {
+        float dx = pos.x - other.pos.x;
+        float dy = pos.y - other.pos.y;
+        float dist = std::sqrt(dx * dx + dy * dy);
+        return dist < (radius + other.radius);
+    }
+};
+
+class Player : public Entity {
+public:
+    float speed = 250.f;
+    float hp = 100.f;
+    float maxHp = 100.f;
+    float invulnerabilityTimer = 0.f;
+
+    Player(float x, float y) : Entity(x, y, 15.f, sf::Color::Blue) {}
+
+    void update(float dt, sf::Vector2f) override {
+        if (invulnerabilityTimer > 0) invulnerabilityTimer -= dt;
+
+        sf::Vector2f dir(0.f, 0.f);
+        if (sf::Keyboard::isKeyPressed(sf::Keyboard::Key::W)) dir.y -= 1;
+        if (sf::Keyboard::isKeyPressed(sf::Keyboard::Key::S)) dir.y += 1;
+        if (sf::Keyboard::isKeyPressed(sf::Keyboard::Key::A)) dir.x -= 1;
+        if (sf::Keyboard::isKeyPressed(sf::Keyboard::Key::D)) dir.x += 1;
+
+        if (dir.x != 0 || dir.y != 0) {
+            float len = std::sqrt(dir.x * dir.x + dir.y * dir.y);
+            dir /= len;
+            pos += dir * speed * dt;
+            shape.setPosition(pos);
+        }
+
+        if (invulnerabilityTimer > 0) {
+            shape.setFillColor(sf::Color(0, 0, 255, 100));
+        }
+        else {
+            shape.setFillColor(sf::Color::Blue);
+        }
+    }
+};
+
+// первый тип (слизень)
+class Slime : public Entity {
+public:
+    float speed = 60.f;
+    sf::Vector2f dir;
+    float changeTimer = 0.f;
+
+    Slime(float x, float y) : Entity(x, y, 18.f, sf::Color::Green) {
+        std::uniform_real_distribution<float> dist(-1.f, 1.f);
+        dir = sf::Vector2f(dist(rng), dist(rng));
+    }
+
+    void update(float dt, sf::Vector2f) override {
+        changeTimer -= dt;
+        if (changeTimer <= 0) {
+            changeTimer = 1.5f;
+            std::uniform_real_distribution<float> dist(-1.f, 1.f);
+            dir = sf::Vector2f(dist(rng), dist(rng));
+        }
+
+        pos += dir * speed * dt;
+
+        if (pos.x < WALL_THICKNESS + radius || pos.x > WINDOW_W - WALL_THICKNESS - radius) dir.x *= -1;
+        if (pos.y < WALL_THICKNESS + radius || pos.y > WINDOW_H - WALL_THICKNESS - radius) dir.y *= -1;
+        shape.setPosition(pos);
+    }
+};
+
+// второй тип (бегун)
+class Runner : public Entity {
+public:
+    float speed = 180.f;
+
+    Runner(float x, float y) : Entity(x, y, 14.f, sf::Color::Red) {}
+
+    void update(float dt, sf::Vector2f playerPos) override {
+        sf::Vector2f dir = playerPos - pos;
+        float len = std::sqrt(dir.x * dir.x + dir.y * dir.y);
+        if (len > 0) dir /= len;
+        pos += dir * speed * dt;
+        shape.setPosition(pos);
+    }
+};
+
+// третий тип (танк)
+class Brute : public Entity {
+public:
+    float speed = 100.f;
+    float attackCooldown = 0.f;
+
+    Brute(float x, float y) : Entity(x, y, 22.f, sf::Color(255, 140, 0)) {}
+
+    void update(float dt, sf::Vector2f playerPos) override {
+        if (attackCooldown > 0) attackCooldown -= dt;
+
+        sf::Vector2f dir = playerPos - pos;
+        float len = std::sqrt(dir.x * dir.x + dir.y * dir.y);
+        if (len > 0) dir /= len;
+        pos += dir * speed * dt;
+        shape.setPosition(pos);
+    }
+};
+
+class Game {
+public:
+    sf::RenderWindow window;
+    std::unique_ptr<Player> player;
+    std::vector<std::unique_ptr<Entity>> enemies;
+    sf::RectangleShape healthBar, healthBarBg;
+    bool gameOver = false;
+
+    Game() : window(sf::VideoMode({ (unsigned)WINDOW_W, (unsigned)WINDOW_H }), "Roguelike - Enemy Test") {
+        window.setFramerateLimit(60);
+
+        player = std::make_unique<Player>(WINDOW_W / 2.f, WINDOW_H / 2.f);
+
+        std::uniform_real_distribution<float> xDist(100.f, WINDOW_W - 100.f);
+        std::uniform_real_distribution<float> yDist(100.f, WINDOW_H - 100.f);
+
+        // первый тип (слизни, 5 шт.)
+        for (int i = 0; i < 5; ++i) {
+            enemies.push_back(std::make_unique<Slime>(xDist(rng), yDist(rng)));
+        }
+        // второй тип (бегуны, 3 шт.)
+        for (int i = 0; i < 3; ++i) {
+            enemies.push_back(std::make_unique<Runner>(xDist(rng), yDist(rng)));
+        }
+        // третий тип (танки, 2 шт.)
+        for (int i = 0; i < 2; ++i) {
+            enemies.push_back(std::make_unique<Brute>(xDist(rng), yDist(rng)));
+        }
+
+        healthBarBg.setSize(sf::Vector2f(200.f, 20.f));
+        healthBarBg.setPosition(sf::Vector2f(10.f, 10.f));
+        healthBarBg.setFillColor(sf::Color(50, 50, 50));
+
+        healthBar.setSize(sf::Vector2f(200.f, 20.f));
+        healthBar.setPosition(sf::Vector2f(10.f, 10.f));
+        healthBar.setFillColor(sf::Color::Green);
+    }
+
+    void run() {
+        sf::Clock clock;
+        while (window.isOpen()) {
+            float dt = clock.restart().asSeconds();
+            handleEvents();
+            update(dt);
+            draw();
+        }
+    }
+
+private:
+    void handleEvents() {
+        while (const std::optional event = window.pollEvent()) {
+            if (event->is<sf::Event::Closed>()) window.close();
+            if (event->is<sf::Event::KeyPressed>() && event->getIf<sf::Event::KeyPressed>()->code == sf::Keyboard::Key::R) {
+                resetGame();
+            }
+        }
+    }
+
+    void resetGame() {
+        player->pos = sf::Vector2f(WINDOW_W / 2.f, WINDOW_H / 2.f);
+        player->hp = player->maxHp;
+        player->invulnerabilityTimer = 0;
+        gameOver = false;
+
+        enemies.clear();
+        std::uniform_real_distribution<float> xDist(100.f, WINDOW_W - 100.f);
+        std::uniform_real_distribution<float> yDist(100.f, WINDOW_H - 100.f);
+        for (int i = 0; i < 5; ++i) enemies.push_back(std::make_unique<Slime>(xDist(rng), yDist(rng)));
+        for (int i = 0; i < 3; ++i) enemies.push_back(std::make_unique<Runner>(xDist(rng), yDist(rng)));
+        for (int i = 0; i < 2; ++i) enemies.push_back(std::make_unique<Brute>(xDist(rng), yDist(rng)));
+    }
+
+    void update(float dt) {
+        if (gameOver) return;
+
+        player->update(dt, player->pos);
+
+        if (player->pos.x < WALL_THICKNESS + player->radius) player->pos.x = WALL_THICKNESS + player->radius;
+        if (player->pos.x > WINDOW_W - WALL_THICKNESS - player->radius) player->pos.x = WINDOW_W - WALL_THICKNESS - player->radius;
+        if (player->pos.y < WALL_THICKNESS + player->radius) player->pos.y = WALL_THICKNESS + player->radius;
+        if (player->pos.y > WINDOW_H - WALL_THICKNESS - player->radius) player->pos.y = WINDOW_H - WALL_THICKNESS - player->radius;
+        player->shape.setPosition(player->pos);
+
+        for (auto& e : enemies) {
+            if (!e->alive) continue;
+            e->update(dt, player->pos);
+
+            if (e->collidesWith(*player) && player->invulnerabilityTimer <= 0) {
+
+                if (dynamic_cast<Brute*>(e.get())) {
+                    player->hp -= 50.f;
+                    player->invulnerabilityTimer = 1.5f;
+                }
+                else if (dynamic_cast<Runner*>(e.get())) {
+                    player->hp -= 15.f;
+                    player->invulnerabilityTimer = 0.8f;
+                }
+                else {
+                    player->hp -= 5.f;
+                    player->invulnerabilityTimer = 0.5f;
+                }
+                if (player->hp <= 0) {
+                    player->hp = 0;
+                    gameOver = true;
+                }
+            }
+        }
+
+        healthBar.setSize(sf::Vector2f(200.f * (player->hp / player->maxHp), 20.f));
+        healthBar.setFillColor(player->hp > 50 ? sf::Color::Green : player->hp > 20 ? sf::Color::Yellow : sf::Color::Red);
+    }
+
+    void draw() {
+        window.clear(sf::Color(30, 30, 30));
+
+        sf::RectangleShape wall(sf::Vector2f(WINDOW_W, WALL_THICKNESS));
+        wall.setFillColor(sf::Color(100, 100, 100));
+        wall.setPosition(sf::Vector2f(0.f, 0.f)); window.draw(wall);
+        wall.setPosition(sf::Vector2f(0.f, WINDOW_H - WALL_THICKNESS)); window.draw(wall);
+        wall.setSize(sf::Vector2f(WALL_THICKNESS, WINDOW_H));
+        wall.setPosition(sf::Vector2f(0.f, 0.f)); window.draw(wall);
+        wall.setPosition(sf::Vector2f(WINDOW_W - WALL_THICKNESS, 0.f)); window.draw(wall);
+
+        for (auto& e : enemies) if (e->alive) e->draw(window);
+        if (!gameOver) player->draw(window);
+
+        window.draw(healthBarBg);
+        window.draw(healthBar);
+
+        if (gameOver) {
+            sf::RectangleShape overlay(sf::Vector2f(WINDOW_W, WINDOW_H));
+            overlay.setFillColor(sf::Color(0, 0, 0, 150));
+            window.draw(overlay);
+
+            sf::RectangleShape deadMark(sf::Vector2f(50.f, 50.f));
+            deadMark.setOrigin(sf::Vector2f(25.f, 25.f));
+            deadMark.setPosition(sf::Vector2f(WINDOW_W / 2.f, WINDOW_H / 2.f));
+            deadMark.setFillColor(sf::Color::Red);
+            window.draw(deadMark);
+        }
+
+        window.display();
+    }
+};
+
+int main() {
+    Game game;
+    game.run();
     return 0;
 }
