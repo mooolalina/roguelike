@@ -217,6 +217,28 @@ public:
     }
 };
 
+// хилка
+class HealItem {
+public:
+    sf::RectangleShape shape;
+    bool active = false;
+
+    HealItem() {
+        shape.setSize(sf::Vector2f(20.f, 20.f));
+        shape.setOrigin(sf::Vector2f(10.f, 10.f));
+        shape.setFillColor(sf::Color(255, 105, 180));
+    }
+
+    void spawn(float x, float y) {
+        shape.setPosition(sf::Vector2f(x, y));
+        active = true;
+    }
+
+    void draw(sf::RenderWindow& window) {
+        if (active) window.draw(shape);
+    }
+};
+
 class Game {
 public:
     sf::RenderWindow window;
@@ -224,6 +246,11 @@ public:
     std::vector<std::unique_ptr<Entity>> enemies;
     std::vector<Projectile> projectiles;
     std::vector<Wall> walls;
+
+    HealItem healItem;
+    float lastHealSpawnTime = 0.f;
+    float healSpawnInterval = 30.f;
+
     sf::RectangleShape healthBar, healthBarBg;
     bool gameOver = false;
 
@@ -357,6 +384,13 @@ private:
                 lastBruteSpawnTime = gameTime;
             }
         }
+
+        if (!healItem.active && gameTime - lastHealSpawnTime >= healSpawnInterval) {
+            std::uniform_real_distribution<float> xDist(WALL_THICKNESS + 20.f, WINDOW_W - WALL_THICKNESS - 20.f);
+            std::uniform_real_distribution<float> yDist(WALL_THICKNESS + 20.f, WINDOW_H - WALL_THICKNESS - 20.f);
+            healItem.spawn(xDist(rng), yDist(rng));
+            lastHealSpawnTime = gameTime;
+        }
     }
 
     void handleEvents() {
@@ -382,6 +416,9 @@ private:
         brutesSpawned = 0;
         lastRunnerSpawnTime = 0.f;
         lastBruteSpawnTime = 0.f;
+
+        healItem.active = false;
+        lastHealSpawnTime = 0.f;
 
         enemies.clear();
 
@@ -475,6 +512,19 @@ private:
         if (player->pos.y > WINDOW_H - WALL_THICKNESS - player->radius) player->pos.y = WINDOW_H - WALL_THICKNESS - player->radius;
 
         resolveWallCollisions(player.get());
+
+        if (healItem.active) {
+            sf::Vector2f healPos = healItem.shape.getPosition();
+            float dx = player->pos.x - healPos.x;
+            float dy = player->pos.y - healPos.y;
+            float dist = std::sqrt(dx * dx + dy * dy);
+
+            if (dist < player->radius + 15.f) {
+                player->hp += 25.f;
+                if (player->hp > player->maxHp) player->hp = player->maxHp;
+                healItem.active = false;
+            }
+        }
 
         if (sf::Keyboard::isKeyPressed(sf::Keyboard::Key::Space) && player->shootCooldown <= 0.f) {
             Entity* target = getNearestEnemy();
@@ -583,6 +633,8 @@ private:
         for (auto& w : walls) {
             window.draw(w.shape);
         }
+
+        healItem.draw(window);
 
         for (auto& p : projectiles) {
             if (p.alive) window.draw(p.shape);
