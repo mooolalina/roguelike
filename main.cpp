@@ -59,11 +59,12 @@ public:
     sf::CircleShape shape;
     sf::Vector2f pos;
     sf::Vector2f velocity;
-    float damage = 5.f;
+    float damage;
     bool alive = true;
 
-    Projectile(sf::Vector2f startPos, sf::Vector2f targetPos) {
+    Projectile(sf::Vector2f startPos, sf::Vector2f targetPos, float dmg) {
         pos = startPos;
+        damage = dmg;
         shape.setRadius(5.f);
         shape.setOrigin(sf::Vector2f(5.f, 5.f));
         shape.setFillColor(sf::Color::Yellow);
@@ -103,6 +104,9 @@ public:
 
     float shootCooldown = 0.f;
     float shootInterval = 1.0f;
+    float baseDamage = 5.f;
+    float damageMultiplier = 1.f;
+    float doubleDamageTimer = 0.f;
 
     Player(float x, float y) : Entity(x, y, 15.f, sf::Color::Blue) {
         this->hp = 100.f;
@@ -112,6 +116,13 @@ public:
     void update(float dt, sf::Vector2f) override {
         if (invulnerabilityTimer > 0) invulnerabilityTimer -= dt;
         if (shootCooldown > 0) shootCooldown -= dt;
+
+        if (doubleDamageTimer > 0) {
+            doubleDamageTimer -= dt;
+            if (doubleDamageTimer <= 0) {
+                damageMultiplier = 1.f;
+            }
+        }
 
         sf::Vector2f dir(0.f, 0.f);
         if (sf::Keyboard::isKeyPressed(sf::Keyboard::Key::W)) dir.y -= 1;
@@ -239,6 +250,28 @@ public:
     }
 };
 
+// урон х2
+class DamageItem {
+public:
+    sf::RectangleShape shape;
+    bool active = false;
+
+    DamageItem() {
+        shape.setSize(sf::Vector2f(20.f, 20.f));
+        shape.setOrigin(sf::Vector2f(10.f, 10.f));
+        shape.setFillColor(sf::Color::Cyan);
+    }
+
+    void spawn(float x, float y) {
+        shape.setPosition(sf::Vector2f(x, y));
+        active = true;
+    }
+
+    void draw(sf::RenderWindow& window) {
+        if (active) window.draw(shape);
+    }
+};
+
 class Game {
 public:
     sf::RenderWindow window;
@@ -250,6 +283,10 @@ public:
     HealItem healItem;
     float lastHealSpawnTime = 0.f;
     float healSpawnInterval = 30.f;
+
+    DamageItem damageItem;
+    float lastDamageSpawnTime = 0.f;
+    float damageSpawnInterval = 40.f;
 
     sf::RectangleShape healthBar, healthBarBg;
     bool gameOver = false;
@@ -391,6 +428,13 @@ private:
             healItem.spawn(xDist(rng), yDist(rng));
             lastHealSpawnTime = gameTime;
         }
+
+        if (!damageItem.active && gameTime - lastDamageSpawnTime >= damageSpawnInterval) {
+            std::uniform_real_distribution<float> xDist(WALL_THICKNESS + 20.f, WINDOW_W - WALL_THICKNESS - 20.f);
+            std::uniform_real_distribution<float> yDist(WALL_THICKNESS + 20.f, WINDOW_H - WALL_THICKNESS - 20.f);
+            damageItem.spawn(xDist(rng), yDist(rng));
+            lastDamageSpawnTime = gameTime;
+        }
     }
 
     void handleEvents() {
@@ -407,6 +451,8 @@ private:
         player->hp = player->maxHp;
         player->invulnerabilityTimer = 0;
         player->shootCooldown = 0;
+        player->damageMultiplier = 1.f;
+        player->doubleDamageTimer = 0.f;
         gameOver = false;
         projectiles.clear();
 
@@ -419,6 +465,9 @@ private:
 
         healItem.active = false;
         lastHealSpawnTime = 0.f;
+
+        damageItem.active = false;
+        lastDamageSpawnTime = 0.f;
 
         enemies.clear();
 
@@ -526,10 +575,23 @@ private:
             }
         }
 
+        if (damageItem.active) {
+            sf::Vector2f dmgPos = damageItem.shape.getPosition();
+            float dx = player->pos.x - dmgPos.x;
+            float dy = player->pos.y - dmgPos.y;
+            float dist = std::sqrt(dx * dx + dy * dy);
+
+            if (dist < player->radius + 15.f) {
+                player->doubleDamageTimer = 10.f;
+                player->damageMultiplier = 2.f;
+                damageItem.active = false;
+            }
+        }
+
         if (sf::Keyboard::isKeyPressed(sf::Keyboard::Key::Space) && player->shootCooldown <= 0.f) {
             Entity* target = getNearestEnemy();
             if (target != nullptr) {
-                projectiles.emplace_back(player->pos, target->pos);
+                projectiles.emplace_back(player->pos, target->pos, player->baseDamage * player->damageMultiplier);
                 player->shootCooldown = player->shootInterval;
             }
         }
@@ -635,6 +697,7 @@ private:
         }
 
         healItem.draw(window);
+        damageItem.draw(window);
 
         for (auto& p : projectiles) {
             if (p.alive) window.draw(p.shape);
@@ -645,6 +708,21 @@ private:
 
         window.draw(healthBarBg);
         window.draw(healthBar);
+
+        if (player->doubleDamageTimer > 0.f) {
+            bool drawIcon = true;
+            if (player->doubleDamageTimer <= 3.f) {
+                int blinkPhase = static_cast<int>(player->doubleDamageTimer * 10);
+                if (blinkPhase % 2 == 0) drawIcon = false;
+            }
+
+            if (drawIcon) {
+                sf::RectangleShape buffIcon(sf::Vector2f(20.f, 20.f));
+                buffIcon.setPosition(sf::Vector2f(10.f, 40.f));
+                buffIcon.setFillColor(sf::Color::Cyan);
+                window.draw(buffIcon);
+            }
+        }
 
         if (gameOver) {
             sf::RectangleShape overlay(sf::Vector2f(WINDOW_W, WINDOW_H));
