@@ -5,6 +5,7 @@
 #include <cmath>
 #include <algorithm>
 #include <optional>
+#include <string>
 
 const float WINDOW_W = 800;
 const float WINDOW_H = 600;
@@ -161,7 +162,7 @@ public:
     Slime(float x, float y) : Entity(x, y, 18.f, sf::Color::Green) {
         std::uniform_real_distribution<float> dist(-1.f, 1.f);
         dir = sf::Vector2f(dist(rng), dist(rng));
-        hp = 30.f;
+        hp = 5.f; //30
     }
 
     void update(float dt, sf::Vector2f playerPos) override {
@@ -200,7 +201,7 @@ public:
     float speed = 180.f;
 
     Runner(float x, float y) : Entity(x, y, 14.f, sf::Color::Red) {
-        hp = 40.f;
+        hp = 5.f; //40
     }
 
     void update(float dt, sf::Vector2f playerPos) override {
@@ -219,7 +220,7 @@ public:
     float attackCooldown = 0.f;
 
     Brute(float x, float y) : Entity(x, y, 22.f, sf::Color(255, 140, 0)) {
-        hp = 60.f;
+        hp = 5.f; //60
     }
 
     void update(float dt, sf::Vector2f playerPos) override {
@@ -320,6 +321,14 @@ public:
     float freezeSpawnInterval = 50.f;
 
     sf::RectangleShape healthBar, healthBarBg;
+
+    sf::RectangleShape leftGate, rightGate;
+    bool gatesOpen = false;
+    bool victory = false;
+
+    sf::Font font;
+    std::optional<sf::Text> victoryText;
+
     bool gameOver = false;
 
     float gameTime = 0.f;
@@ -346,6 +355,22 @@ public:
         healthBar.setSize(sf::Vector2f(200.f, 20.f));
         healthBar.setPosition(sf::Vector2f(10.f, 10.f));
         healthBar.setFillColor(sf::Color::Green);
+
+        leftGate.setSize(sf::Vector2f(WALL_THICKNESS, TILE_SIZE * 4));
+        leftGate.setPosition(sf::Vector2f(0.f, WINDOW_H / 2.f - TILE_SIZE * 2));
+        leftGate.setFillColor(sf::Color(100, 100, 100));
+
+        rightGate.setSize(sf::Vector2f(WALL_THICKNESS, TILE_SIZE * 4));
+        rightGate.setPosition(sf::Vector2f(WINDOW_W - WALL_THICKNESS, WINDOW_H / 2.f - TILE_SIZE * 2));
+        rightGate.setFillColor(sf::Color(100, 100, 100));
+
+        if (font.openFromFile("resources/arialmt.ttf")) {
+            victoryText.emplace(font, L"WIN!!!", 80);
+            victoryText->setFillColor(sf::Color::Green);
+            sf::FloatRect textRect = victoryText->getLocalBounds();
+            victoryText->setOrigin(sf::Vector2f(textRect.position.x + textRect.size.x / 2.f, textRect.position.y + textRect.size.y / 2.f));
+            victoryText->setPosition(sf::Vector2f(WINDOW_W / 2.f, WINDOW_H / 2.f));
+        }
     }
 
     void run() {
@@ -493,7 +518,12 @@ private:
         player->doubleDamageTimer = 0.f;
         player->freezeTimer = 0.f;
         gameOver = false;
+        victory = false;
+        gatesOpen = false;
         projectiles.clear();
+
+        leftGate.setFillColor(sf::Color(100, 100, 100));
+        rightGate.setFillColor(sf::Color(100, 100, 100));
 
         gameTime = 0.f;
         slimesSpawned = 0;
@@ -591,14 +621,25 @@ private:
     }
 
     void update(float dt) {
-        if (gameOver) return;
+        if (gameOver || victory) return;
 
         handleSpawning(dt);
 
         player->update(dt, player->pos);
 
-        if (player->pos.x < WALL_THICKNESS + player->radius) player->pos.x = WALL_THICKNESS + player->radius;
-        if (player->pos.x > WINDOW_W - WALL_THICKNESS - player->radius) player->pos.x = WINDOW_W - WALL_THICKNESS - player->radius;
+        bool atLeftGate = (player->pos.y > leftGate.getPosition().y - player->radius) && (player->pos.y < leftGate.getPosition().y + leftGate.getSize().y + player->radius);
+        bool atRightGate = (player->pos.y > rightGate.getPosition().y - player->radius) && (player->pos.y < rightGate.getPosition().y + rightGate.getSize().y + player->radius);
+
+        if (player->pos.x < WALL_THICKNESS + player->radius) {
+            if (!gatesOpen || !atLeftGate) {
+                player->pos.x = WALL_THICKNESS + player->radius;
+            }
+        }
+        if (player->pos.x > WINDOW_W - WALL_THICKNESS - player->radius) {
+            if (!gatesOpen || !atRightGate) {
+                player->pos.x = WINDOW_W - WALL_THICKNESS - player->radius;
+            }
+        }
         if (player->pos.y < WALL_THICKNESS + player->radius) player->pos.y = WALL_THICKNESS + player->radius;
         if (player->pos.y > WINDOW_H - WALL_THICKNESS - player->radius) player->pos.y = WINDOW_H - WALL_THICKNESS - player->radius;
 
@@ -735,6 +776,23 @@ private:
             resolveEnemyCollisions();
         }
 
+        bool allEnemiesDead = true;
+        for (auto& e : enemies) {
+            if (e->alive) { allEnemiesDead = false; break; }
+        }
+
+        if (allEnemiesDead && slimesSpawned == 5 && runnersSpawned == 3 && brutesSpawned == 2 && !gatesOpen) {
+            gatesOpen = true;
+            leftGate.setFillColor(sf::Color::Green);
+            rightGate.setFillColor(sf::Color::Green);
+        }
+
+        if (gatesOpen) {
+            if (player->shape.getGlobalBounds().findIntersection(leftGate.getGlobalBounds()) || player->shape.getGlobalBounds().findIntersection(rightGate.getGlobalBounds())) {
+                victory = true;
+            }
+        }
+
         healthBar.setSize(sf::Vector2f(200.f * (player->hp / player->maxHp), 20.f));
         healthBar.setFillColor(player->hp > 50 ? sf::Color::Green : player->hp > 20 ? sf::Color::Yellow : sf::Color::Red);
     }
@@ -750,6 +808,9 @@ private:
         wall.setPosition(sf::Vector2f(0.f, 0.f)); window.draw(wall);
         wall.setPosition(sf::Vector2f(WINDOW_W - WALL_THICKNESS, 0.f)); window.draw(wall);
 
+        window.draw(leftGate);
+        window.draw(rightGate);
+
         for (auto& w : walls) {
             window.draw(w.shape);
         }
@@ -763,7 +824,7 @@ private:
         }
 
         for (auto& e : enemies) if (e->alive) e->draw(window);
-        if (!gameOver) player->draw(window);
+        if (!gameOver && !victory) player->draw(window);
 
         window.draw(healthBarBg);
         window.draw(healthBar);
@@ -808,6 +869,16 @@ private:
             deadMark.setPosition(sf::Vector2f(WINDOW_W / 2.f, WINDOW_H / 2.f));
             deadMark.setFillColor(sf::Color::Red);
             window.draw(deadMark);
+        }
+
+        if (victory) {
+            sf::RectangleShape overlay(sf::Vector2f(WINDOW_W, WINDOW_H));
+            overlay.setFillColor(sf::Color(0, 50, 0, 200));
+            window.draw(overlay);
+
+            if (victoryText.has_value()) {
+                window.draw(*victoryText);
+            }
         }
 
         window.display();
