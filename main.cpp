@@ -107,6 +107,7 @@ public:
     float baseDamage = 5.f;
     float damageMultiplier = 1.f;
     float doubleDamageTimer = 0.f;
+    float freezeTimer = 0.f;
 
     Player(float x, float y) : Entity(x, y, 15.f, sf::Color::Blue) {
         this->hp = 100.f;
@@ -122,6 +123,10 @@ public:
             if (doubleDamageTimer <= 0) {
                 damageMultiplier = 1.f;
             }
+        }
+
+        if (freezeTimer > 0) {
+            freezeTimer -= dt;
         }
 
         sf::Vector2f dir(0.f, 0.f);
@@ -272,6 +277,28 @@ public:
     }
 };
 
+// заморозка
+class FreezeItem {
+public:
+    sf::RectangleShape shape;
+    bool active = false;
+
+    FreezeItem() {
+        shape.setSize(sf::Vector2f(20.f, 20.f));
+        shape.setOrigin(sf::Vector2f(10.f, 10.f));
+        shape.setFillColor(sf::Color::Yellow);
+    }
+
+    void spawn(float x, float y) {
+        shape.setPosition(sf::Vector2f(x, y));
+        active = true;
+    }
+
+    void draw(sf::RenderWindow& window) {
+        if (active) window.draw(shape);
+    }
+};
+
 class Game {
 public:
     sf::RenderWindow window;
@@ -287,6 +314,10 @@ public:
     DamageItem damageItem;
     float lastDamageSpawnTime = 0.f;
     float damageSpawnInterval = 40.f;
+
+    FreezeItem freezeItem;
+    float lastFreezeSpawnTime = 0.f;
+    float freezeSpawnInterval = 50.f;
 
     sf::RectangleShape healthBar, healthBarBg;
     bool gameOver = false;
@@ -435,6 +466,13 @@ private:
             damageItem.spawn(xDist(rng), yDist(rng));
             lastDamageSpawnTime = gameTime;
         }
+
+        if (!freezeItem.active && gameTime - lastFreezeSpawnTime >= freezeSpawnInterval) {
+            std::uniform_real_distribution<float> xDist(WALL_THICKNESS + 20.f, WINDOW_W - WALL_THICKNESS - 20.f);
+            std::uniform_real_distribution<float> yDist(WALL_THICKNESS + 20.f, WINDOW_H - WALL_THICKNESS - 20.f);
+            freezeItem.spawn(xDist(rng), yDist(rng));
+            lastFreezeSpawnTime = gameTime;
+        }
     }
 
     void handleEvents() {
@@ -453,6 +491,7 @@ private:
         player->shootCooldown = 0;
         player->damageMultiplier = 1.f;
         player->doubleDamageTimer = 0.f;
+        player->freezeTimer = 0.f;
         gameOver = false;
         projectiles.clear();
 
@@ -468,6 +507,9 @@ private:
 
         damageItem.active = false;
         lastDamageSpawnTime = 0.f;
+
+        freezeItem.active = false;
+        lastFreezeSpawnTime = 0.f;
 
         enemies.clear();
 
@@ -588,6 +630,18 @@ private:
             }
         }
 
+        if (freezeItem.active) {
+            sf::Vector2f freezePos = freezeItem.shape.getPosition();
+            float dx = player->pos.x - freezePos.x;
+            float dy = player->pos.y - freezePos.y;
+            float dist = std::sqrt(dx * dx + dy * dy);
+
+            if (dist < player->radius + 15.f) {
+                player->freezeTimer = 10.f;
+                freezeItem.active = false;
+            }
+        }
+
         if (sf::Keyboard::isKeyPressed(sf::Keyboard::Key::Space) && player->shootCooldown <= 0.f) {
             Entity* target = getNearestEnemy();
             if (target != nullptr) {
@@ -633,24 +687,26 @@ private:
         for (auto& e : enemies) {
             if (!e->alive) continue;
 
-            sf::Vector2f oldPos = e->pos;
-            e->update(dt, player->pos);
+            if (player->freezeTimer <= 0.f) {
+                sf::Vector2f oldPos = e->pos;
+                e->update(dt, player->pos);
 
-            resolveWallCollisions(e.get());
+                resolveWallCollisions(e.get());
 
-            if (std::abs(e->pos.x - oldPos.x) < 1.f && std::abs(e->pos.y - oldPos.y) < 1.f) {
-                sf::Vector2f toPlayer = player->pos - e->pos;
-                float len = std::sqrt(toPlayer.x * toPlayer.x + toPlayer.y * toPlayer.y);
-                if (len > 0) {
-                    sf::Vector2f perp(-toPlayer.y / len, toPlayer.x / len);
-                    sf::Vector2f testPos1 = e->pos + perp * 50.f * dt;
-                    sf::Vector2f testPos2 = e->pos - perp * 50.f * dt;
+                if (std::abs(e->pos.x - oldPos.x) < 1.f && std::abs(e->pos.y - oldPos.y) < 1.f) {
+                    sf::Vector2f toPlayer = player->pos - e->pos;
+                    float len = std::sqrt(toPlayer.x * toPlayer.x + toPlayer.y * toPlayer.y);
+                    if (len > 0) {
+                        sf::Vector2f perp(-toPlayer.y / len, toPlayer.x / len);
+                        sf::Vector2f testPos1 = e->pos + perp * 50.f * dt;
+                        sf::Vector2f testPos2 = e->pos - perp * 50.f * dt;
 
-                    e->pos = testPos1;
-                    resolveWallCollisions(e.get());
-                    if (std::abs(e->pos.x - oldPos.x) < 1.f && std::abs(e->pos.y - oldPos.y) < 1.f) {
-                        e->pos = testPos2;
+                        e->pos = testPos1;
                         resolveWallCollisions(e.get());
+                        if (std::abs(e->pos.x - oldPos.x) < 1.f && std::abs(e->pos.y - oldPos.y) < 1.f) {
+                            e->pos = testPos2;
+                            resolveWallCollisions(e.get());
+                        }
                     }
                 }
             }
@@ -675,7 +731,9 @@ private:
             }
         }
 
-        resolveEnemyCollisions();
+        if (player->freezeTimer <= 0.f) {
+            resolveEnemyCollisions();
+        }
 
         healthBar.setSize(sf::Vector2f(200.f * (player->hp / player->maxHp), 20.f));
         healthBar.setFillColor(player->hp > 50 ? sf::Color::Green : player->hp > 20 ? sf::Color::Yellow : sf::Color::Red);
@@ -698,6 +756,7 @@ private:
 
         healItem.draw(window);
         damageItem.draw(window);
+        freezeItem.draw(window);
 
         for (auto& p : projectiles) {
             if (p.alive) window.draw(p.shape);
@@ -720,6 +779,21 @@ private:
                 sf::RectangleShape buffIcon(sf::Vector2f(20.f, 20.f));
                 buffIcon.setPosition(sf::Vector2f(10.f, 40.f));
                 buffIcon.setFillColor(sf::Color::Cyan);
+                window.draw(buffIcon);
+            }
+        }
+
+        if (player->freezeTimer > 0.f) {
+            bool drawIcon = true;
+            if (player->freezeTimer <= 3.f) {
+                int blinkPhase = static_cast<int>(player->freezeTimer * 10);
+                if (blinkPhase % 2 == 0) drawIcon = false;
+            }
+
+            if (drawIcon) {
+                sf::RectangleShape buffIcon(sf::Vector2f(20.f, 20.f));
+                buffIcon.setPosition(sf::Vector2f(10.f, 70.f));
+                buffIcon.setFillColor(sf::Color::Yellow);
                 window.draw(buffIcon);
             }
         }
