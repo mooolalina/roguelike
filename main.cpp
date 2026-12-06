@@ -9,8 +9,23 @@
 const float WINDOW_W = 800;
 const float WINDOW_H = 600;
 const float WALL_THICKNESS = 20;
+const float TILE_SIZE = 40.f;
 
 std::mt19937 rng(std::random_device{}());
+
+// стены
+class Wall {
+public:
+    sf::RectangleShape shape;
+    sf::FloatRect rect;
+
+    Wall(float x, float y) {
+        shape.setSize(sf::Vector2f(TILE_SIZE * 4, TILE_SIZE));
+        shape.setPosition(sf::Vector2f(x, y));
+        shape.setFillColor(sf::Color(139, 69, 19));
+        rect = shape.getGlobalBounds();
+    }
+};
 
 class Entity {
 public:
@@ -73,6 +88,10 @@ public:
         float dist = std::sqrt(dx * dx + dy * dy);
         return dist < (5.f + other.radius);
     }
+
+    bool collidesWithWall(const sf::FloatRect& wallRect) const {
+        return wallRect.contains(pos);
+    }
 };
 
 class Player : public Entity {
@@ -129,18 +148,32 @@ public:
         hp = 30.f;
     }
 
-    void update(float dt, sf::Vector2f) override {
-        changeTimer -= dt;
-        if (changeTimer <= 0) {
-            changeTimer = 1.5f;
-            std::uniform_real_distribution<float> dist(-1.f, 1.f);
-            dir = sf::Vector2f(dist(rng), dist(rng));
+    void update(float dt, sf::Vector2f playerPos) override {
+        float dx = playerPos.x - pos.x;
+        float dy = playerPos.y - pos.y;
+        float distanceToPlayer = std::sqrt(dx * dx + dy * dy);
+
+        if (distanceToPlayer < 150.f) {
+            if (distanceToPlayer > 0) {
+                sf::Vector2f chaseDir(dx / distanceToPlayer, dy / distanceToPlayer);
+                pos += chaseDir * speed * dt;
+            }
+        }
+        else {
+            changeTimer -= dt;
+            if (changeTimer <= 0) {
+                changeTimer = 1.5f;
+                std::uniform_real_distribution<float> dist(-1.f, 1.f);
+                dir = sf::Vector2f(dist(rng), dist(rng));
+            }
+            pos += dir * speed * dt;
         }
 
-        pos += dir * speed * dt;
+        if (pos.x < WALL_THICKNESS + radius) { pos.x = WALL_THICKNESS + radius; dir.x *= -1; }
+        if (pos.x > WINDOW_W - WALL_THICKNESS - radius) { pos.x = WINDOW_W - WALL_THICKNESS - radius; dir.x *= -1; }
+        if (pos.y < WALL_THICKNESS + radius) { pos.y = WALL_THICKNESS + radius; dir.y *= -1; }
+        if (pos.y > WINDOW_H - WALL_THICKNESS - radius) { pos.y = WINDOW_H - WALL_THICKNESS - radius; dir.y *= -1; }
 
-        if (pos.x < WALL_THICKNESS + radius || pos.x > WINDOW_W - WALL_THICKNESS - radius) dir.x *= -1;
-        if (pos.y < WALL_THICKNESS + radius || pos.y > WINDOW_H - WALL_THICKNESS - radius) dir.y *= -1;
         shape.setPosition(pos);
     }
 };
@@ -190,6 +223,7 @@ public:
     std::unique_ptr<Player> player;
     std::vector<std::unique_ptr<Entity>> enemies;
     std::vector<Projectile> projectiles;
+    std::vector<Wall> walls;
     sf::RectangleShape healthBar, healthBarBg;
     bool gameOver = false;
 
@@ -201,11 +235,12 @@ public:
     float lastRunnerSpawnTime = 0.f;
     float lastBruteSpawnTime = 0.f;
 
-    Game() : window(sf::VideoMode({ (unsigned)WINDOW_W, (unsigned)WINDOW_H }), "Roguelike - Enemy Test") {
+    Game() : window(sf::VideoMode({ (unsigned)WINDOW_W, (unsigned)WINDOW_H }), "Roguelike") {
         window.setFramerateLimit(60);
 
         player = std::make_unique<Player>(WINDOW_W / 2.f, WINDOW_H / 2.f);
 
+        spawnWalls();
         spawnSlime();
         spawnSlime();
 
@@ -229,6 +264,40 @@ public:
     }
 
 private:
+    void spawnWalls() {
+        walls.clear();
+        std::uniform_real_distribution<float> xDist(WALL_THICKNESS + 20.f, WINDOW_W - WALL_THICKNESS - (TILE_SIZE * 4) - 20.f);
+        std::uniform_real_distribution<float> yDist(WALL_THICKNESS + 20.f, WINDOW_H - WALL_THICKNESS - TILE_SIZE - 20.f);
+
+        for (int i = 0; i < 4; ++i) {
+            float x = xDist(rng);
+            float y = yDist(rng);
+
+            sf::FloatRect checkRect(sf::Vector2f(x, y), sf::Vector2f(TILE_SIZE * 4, TILE_SIZE));
+
+            if (checkRect.contains(player->pos)) {
+                i--;
+                continue;
+            }
+
+            bool tooClose = false;
+            sf::FloatRect paddedRect(sf::Vector2f(x - 50.f, y - 50.f), sf::Vector2f(TILE_SIZE * 4 + 100.f, TILE_SIZE + 100.f));
+
+            for (auto& w : walls) {
+                if (paddedRect.findIntersection(w.rect)) {
+                    tooClose = true;
+                    break;
+                }
+            }
+            if (tooClose) {
+                i--;
+                continue;
+            }
+
+            walls.emplace_back(x, y);
+        }
+    }
+
     void spawnSlime() {
         std::uniform_real_distribution<float> xDist(100.f, WINDOW_W - 100.f);
         std::uniform_real_distribution<float> yDist(100.f, WINDOW_H - 100.f);
@@ -269,16 +338,12 @@ private:
     void handleSpawning(float dt) {
         gameTime += dt;
 
-        //логика появления врагов на карте:
-
-            // слизни (5 шт., 2 на поле)
         if (slimesSpawned < 5) {
             if (countAliveSlimes() < 2) {
                 spawnSlime();
             }
         }
 
-        // бегуны (3 шт., убийство или раз в 15 секунд)
         if (runnersSpawned < 3) {
             if (gameTime - lastRunnerSpawnTime >= 15.f) {
                 spawnRunner();
@@ -286,7 +351,6 @@ private:
             }
         }
 
-        // танк (2 шт., раз в 30 секунд)
         if (brutesSpawned < 2) {
             if (gameTime - lastBruteSpawnTime >= 30.f) {
                 spawnBrute();
@@ -321,6 +385,7 @@ private:
 
         enemies.clear();
 
+        spawnWalls();
         spawnSlime();
         spawnSlime();
     }
@@ -354,6 +419,31 @@ private:
         }
     }
 
+    void resolveWallCollisions(Entity* entity) {
+        float radius = entity->radius;
+        sf::Vector2f pos = entity->pos;
+
+        for (auto& w : walls) {
+            sf::Vector2f closest;
+            closest.x = std::max(w.rect.position.x, std::min(pos.x, w.rect.position.x + w.rect.size.x));
+            closest.y = std::max(w.rect.position.y, std::min(pos.y, w.rect.position.y + w.rect.size.y));
+
+            float dx = pos.x - closest.x;
+            float dy = pos.y - closest.y;
+            float distSq = dx * dx + dy * dy;
+
+            if (distSq < radius * radius && distSq > 0.0001f) {
+                float dist = std::sqrt(distSq);
+                sf::Vector2f normal(dx / dist, dy / dist);
+                float overlap = radius - dist;
+
+                entity->pos += normal * overlap;
+                pos = entity->pos;
+            }
+        }
+        entity->shape.setPosition(entity->pos);
+    }
+
     Entity* getNearestEnemy() {
         Entity* nearest = nullptr;
         float minDistSq = 9999999.f;
@@ -383,9 +473,9 @@ private:
         if (player->pos.x > WINDOW_W - WALL_THICKNESS - player->radius) player->pos.x = WINDOW_W - WALL_THICKNESS - player->radius;
         if (player->pos.y < WALL_THICKNESS + player->radius) player->pos.y = WALL_THICKNESS + player->radius;
         if (player->pos.y > WINDOW_H - WALL_THICKNESS - player->radius) player->pos.y = WINDOW_H - WALL_THICKNESS - player->radius;
-        player->shape.setPosition(player->pos);
 
-        // стрельба по вражинам
+        resolveWallCollisions(player.get());
+
         if (sf::Keyboard::isKeyPressed(sf::Keyboard::Key::Space) && player->shootCooldown <= 0.f) {
             Entity* target = getNearestEnemy();
             if (target != nullptr) {
@@ -402,6 +492,14 @@ private:
                 p.alive = false;
                 continue;
             }
+
+            for (auto& w : walls) {
+                if (p.collidesWithWall(w.rect)) {
+                    p.alive = false;
+                    break;
+                }
+            }
+            if (!p.alive) continue;
 
             for (auto& e : enemies) {
                 if (!e->alive) continue;
@@ -422,10 +520,30 @@ private:
 
         for (auto& e : enemies) {
             if (!e->alive) continue;
+
+            sf::Vector2f oldPos = e->pos;
             e->update(dt, player->pos);
 
-            if (e->collidesWith(*player) && player->invulnerabilityTimer <= 0) {
+            resolveWallCollisions(e.get());
 
+            if (std::abs(e->pos.x - oldPos.x) < 1.f && std::abs(e->pos.y - oldPos.y) < 1.f) {
+                sf::Vector2f toPlayer = player->pos - e->pos;
+                float len = std::sqrt(toPlayer.x * toPlayer.x + toPlayer.y * toPlayer.y);
+                if (len > 0) {
+                    sf::Vector2f perp(-toPlayer.y / len, toPlayer.x / len);
+                    sf::Vector2f testPos1 = e->pos + perp * 50.f * dt;
+                    sf::Vector2f testPos2 = e->pos - perp * 50.f * dt;
+
+                    e->pos = testPos1;
+                    resolveWallCollisions(e.get());
+                    if (std::abs(e->pos.x - oldPos.x) < 1.f && std::abs(e->pos.y - oldPos.y) < 1.f) {
+                        e->pos = testPos2;
+                        resolveWallCollisions(e.get());
+                    }
+                }
+            }
+
+            if (e->collidesWith(*player) && player->invulnerabilityTimer <= 0) {
                 if (dynamic_cast<Brute*>(e.get())) {
                     player->hp -= 50.f;
                     player->invulnerabilityTimer = 1.5f;
@@ -461,6 +579,10 @@ private:
         wall.setSize(sf::Vector2f(WALL_THICKNESS, WINDOW_H));
         wall.setPosition(sf::Vector2f(0.f, 0.f)); window.draw(wall);
         wall.setPosition(sf::Vector2f(WINDOW_W - WALL_THICKNESS, 0.f)); window.draw(wall);
+
+        for (auto& w : walls) {
+            window.draw(w.shape);
+        }
 
         for (auto& p : projectiles) {
             if (p.alive) window.draw(p.shape);
