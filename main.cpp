@@ -126,7 +126,7 @@ public:
     Slime(float x, float y) : Entity(x, y, 18.f, sf::Color::Green) {
         std::uniform_real_distribution<float> dist(-1.f, 1.f);
         dir = sf::Vector2f(dist(rng), dist(rng));
-        hp = 15.f;
+        hp = 30.f;
     }
 
     void update(float dt, sf::Vector2f) override {
@@ -151,7 +151,7 @@ public:
     float speed = 180.f;
 
     Runner(float x, float y) : Entity(x, y, 14.f, sf::Color::Red) {
-        hp = 25.f;
+        hp = 40.f;
     }
 
     void update(float dt, sf::Vector2f playerPos) override {
@@ -170,7 +170,7 @@ public:
     float attackCooldown = 0.f;
 
     Brute(float x, float y) : Entity(x, y, 22.f, sf::Color(255, 140, 0)) {
-        hp = 50.f; 
+        hp = 60.f;
     }
 
     void update(float dt, sf::Vector2f playerPos) override {
@@ -193,26 +193,21 @@ public:
     sf::RectangleShape healthBar, healthBarBg;
     bool gameOver = false;
 
-    Game() : window(sf::VideoMode({ (unsigned)WINDOW_W, (unsigned)WINDOW_H }), "Roguelike - Shooting Test") {
+    float gameTime = 0.f;
+    int slimesSpawned = 0;
+    int runnersSpawned = 0;
+    int brutesSpawned = 0;
+
+    float lastRunnerSpawnTime = 0.f;
+    float lastBruteSpawnTime = 0.f;
+
+    Game() : window(sf::VideoMode({ (unsigned)WINDOW_W, (unsigned)WINDOW_H }), "Roguelike - Enemy Test") {
         window.setFramerateLimit(60);
 
         player = std::make_unique<Player>(WINDOW_W / 2.f, WINDOW_H / 2.f);
 
-        std::uniform_real_distribution<float> xDist(100.f, WINDOW_W - 100.f);
-        std::uniform_real_distribution<float> yDist(100.f, WINDOW_H - 100.f);
-
-        // первый тип (слизни, 5 шт.)
-        for (int i = 0; i < 5; ++i) {
-            enemies.push_back(std::make_unique<Slime>(xDist(rng), yDist(rng)));
-        }
-        // второй тип (бегуны, 3 шт.)
-        for (int i = 0; i < 3; ++i) {
-            enemies.push_back(std::make_unique<Runner>(xDist(rng), yDist(rng)));
-        }
-        // третий тип (танки, 2 шт.)
-        for (int i = 0; i < 2; ++i) {
-            enemies.push_back(std::make_unique<Brute>(xDist(rng), yDist(rng)));
-        }
+        spawnSlime();
+        spawnSlime();
 
         healthBarBg.setSize(sf::Vector2f(200.f, 20.f));
         healthBarBg.setPosition(sf::Vector2f(10.f, 10.f));
@@ -234,6 +229,72 @@ public:
     }
 
 private:
+    void spawnSlime() {
+        std::uniform_real_distribution<float> xDist(100.f, WINDOW_W - 100.f);
+        std::uniform_real_distribution<float> yDist(100.f, WINDOW_H - 100.f);
+        enemies.push_back(std::make_unique<Slime>(xDist(rng), yDist(rng)));
+        slimesSpawned++;
+    }
+
+    void spawnRunner() {
+        std::uniform_real_distribution<float> xDist(100.f, WINDOW_W - 100.f);
+        std::uniform_real_distribution<float> yDist(100.f, WINDOW_H - 100.f);
+        enemies.push_back(std::make_unique<Runner>(xDist(rng), yDist(rng)));
+        runnersSpawned++;
+    }
+
+    void spawnBrute() {
+        std::uniform_real_distribution<float> xDist(100.f, WINDOW_W - 100.f);
+        std::uniform_real_distribution<float> yDist(100.f, WINDOW_H - 100.f);
+        enemies.push_back(std::make_unique<Brute>(xDist(rng), yDist(rng)));
+        brutesSpawned++;
+    }
+
+    int countAliveSlimes() {
+        int count = 0;
+        for (auto& e : enemies) {
+            if (e->alive && dynamic_cast<Slime*>(e.get())) count++;
+        }
+        return count;
+    }
+
+    int countAliveRunners() {
+        int count = 0;
+        for (auto& e : enemies) {
+            if (e->alive && dynamic_cast<Runner*>(e.get())) count++;
+        }
+        return count;
+    }
+
+    void handleSpawning(float dt) {
+        gameTime += dt;
+
+        //логика появления врагов на карте:
+
+            // слизни (5 шт., 2 на поле)
+        if (slimesSpawned < 5) {
+            if (countAliveSlimes() < 2) {
+                spawnSlime();
+            }
+        }
+
+        // бегуны (3 шт., убийство или раз в 15 секунд)
+        if (runnersSpawned < 3) {
+            if (gameTime - lastRunnerSpawnTime >= 15.f) {
+                spawnRunner();
+                lastRunnerSpawnTime = gameTime;
+            }
+        }
+
+        // танк (2 шт., раз в 30 секунд)
+        if (brutesSpawned < 2) {
+            if (gameTime - lastBruteSpawnTime >= 30.f) {
+                spawnBrute();
+                lastBruteSpawnTime = gameTime;
+            }
+        }
+    }
+
     void handleEvents() {
         while (const std::optional event = window.pollEvent()) {
             if (event->is<sf::Event::Closed>()) window.close();
@@ -251,12 +312,17 @@ private:
         gameOver = false;
         projectiles.clear();
 
+        gameTime = 0.f;
+        slimesSpawned = 0;
+        runnersSpawned = 0;
+        brutesSpawned = 0;
+        lastRunnerSpawnTime = 0.f;
+        lastBruteSpawnTime = 0.f;
+
         enemies.clear();
-        std::uniform_real_distribution<float> xDist(100.f, WINDOW_W - 100.f);
-        std::uniform_real_distribution<float> yDist(100.f, WINDOW_H - 100.f);
-        for (int i = 0; i < 5; ++i) enemies.push_back(std::make_unique<Slime>(xDist(rng), yDist(rng)));
-        for (int i = 0; i < 3; ++i) enemies.push_back(std::make_unique<Runner>(xDist(rng), yDist(rng)));
-        for (int i = 0; i < 2; ++i) enemies.push_back(std::make_unique<Brute>(xDist(rng), yDist(rng)));
+
+        spawnSlime();
+        spawnSlime();
     }
 
     void resolveEnemyCollisions() {
@@ -309,6 +375,8 @@ private:
     void update(float dt) {
         if (gameOver) return;
 
+        handleSpawning(dt);
+
         player->update(dt, player->pos);
 
         if (player->pos.x < WALL_THICKNESS + player->radius) player->pos.x = WALL_THICKNESS + player->radius;
@@ -351,7 +419,6 @@ private:
 
         projectiles.erase(std::remove_if(projectiles.begin(), projectiles.end(),
             [](const Projectile& p) { return !p.alive; }), projectiles.end());
-
 
         for (auto& e : enemies) {
             if (!e->alive) continue;
