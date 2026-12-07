@@ -24,7 +24,25 @@ public:
     Wall(float x, float y) {
         shape.setSize(sf::Vector2f(TILE_SIZE * 4, TILE_SIZE));
         shape.setPosition(sf::Vector2f(x, y));
-        shape.setFillColor(sf::Color(139, 69, 19));
+
+        static sf::Texture texture;
+        static bool loaded = false;
+
+        if (!loaded) {
+            if (texture.loadFromFile("resources/wall.png")) {
+                texture.setRepeated(true);
+                loaded = true;
+            }
+        }
+
+        if (loaded) {
+            shape.setTexture(&texture);
+            shape.setTextureRect(sf::IntRect({ 0, 0 }, { (int)(TILE_SIZE * 4), (int)TILE_SIZE }));
+        }
+        else {
+            shape.setFillColor(sf::Color(139, 69, 19));
+        }
+
         rect = shape.getGlobalBounds();
     }
 };
@@ -339,10 +357,24 @@ public:
     sf::RectangleShape shape;
     bool active = false;
 
+    sf::Texture texture;
+    std::optional<sf::Sprite> sprite;
+
     HealItem() {
         shape.setSize(sf::Vector2f(20.f, 20.f));
         shape.setOrigin(sf::Vector2f(10.f, 10.f));
         shape.setFillColor(sf::Color(255, 105, 180));
+
+        if (!texture.loadFromFile("resources/HealItem.png")) {
+            std::cout << "HealItem.png not found" << std::endl;
+        }
+        else {
+            std::cout << "HealItem.png loaded" << std::endl;
+
+            sprite.emplace(texture);
+            sf::FloatRect bounds = sprite->getLocalBounds();
+            sprite->setOrigin(sf::Vector2f(bounds.size.x / 2.f, bounds.size.y / 2.f));
+        }
     }
 
     void spawn(float x, float y) {
@@ -351,7 +383,15 @@ public:
     }
 
     void draw(sf::RenderWindow& window) {
-        if (active) window.draw(shape);
+        if (active) {
+            if (sprite.has_value()) {
+                sprite->setPosition(shape.getPosition());
+                window.draw(*sprite);
+            }
+            else {
+                window.draw(shape);
+            }
+        }
     }
 };
 
@@ -361,10 +401,24 @@ public:
     sf::RectangleShape shape;
     bool active = false;
 
+    sf::Texture texture;
+    std::optional<sf::Sprite> sprite;
+
     DamageItem() {
         shape.setSize(sf::Vector2f(20.f, 20.f));
         shape.setOrigin(sf::Vector2f(10.f, 10.f));
         shape.setFillColor(sf::Color::Cyan);
+
+        if (!texture.loadFromFile("resources/DamageItem.png")) {
+            std::cout << "DamageItem.png not found" << std::endl;
+        }
+        else {
+            std::cout << "DamageItem.png loaded" << std::endl;
+
+            sprite.emplace(texture);
+            sf::FloatRect bounds = sprite->getLocalBounds();
+            sprite->setOrigin(sf::Vector2f(bounds.size.x / 2.f, bounds.size.y / 2.f));
+        }
     }
 
     void spawn(float x, float y) {
@@ -373,7 +427,15 @@ public:
     }
 
     void draw(sf::RenderWindow& window) {
-        if (active) window.draw(shape);
+        if (active) {
+            if (sprite.has_value()) {
+                sprite->setPosition(shape.getPosition());
+                window.draw(*sprite);
+            }
+            else {
+                window.draw(shape);
+            }
+        }
     }
 };
 
@@ -383,10 +445,24 @@ public:
     sf::RectangleShape shape;
     bool active = false;
 
+    sf::Texture texture;
+    std::optional<sf::Sprite> sprite;
+
     FreezeItem() {
         shape.setSize(sf::Vector2f(20.f, 20.f));
         shape.setOrigin(sf::Vector2f(10.f, 10.f));
         shape.setFillColor(sf::Color::Yellow);
+
+        if (!texture.loadFromFile("resources/FreezeItem.png")) {
+            std::cout << "FreezeItem.png not found" << std::endl;
+        }
+        else {
+            std::cout << "FreezeItem.png loaded" << std::endl;
+
+            sprite.emplace(texture);
+            sf::FloatRect bounds = sprite->getLocalBounds();
+            sprite->setOrigin(sf::Vector2f(bounds.size.x / 2.f, bounds.size.y / 2.f));
+        }
     }
 
     void spawn(float x, float y) {
@@ -395,7 +471,15 @@ public:
     }
 
     void draw(sf::RenderWindow& window) {
-        if (active) window.draw(shape);
+        if (active) {
+            if (sprite.has_value()) {
+                sprite->setPosition(shape.getPosition());
+                window.draw(*sprite);
+            }
+            else {
+                window.draw(shape);
+            }
+        }
     }
 };
 
@@ -406,6 +490,8 @@ public:
     std::vector<std::unique_ptr<Entity>> enemies;
     std::vector<Projectile> projectiles;
     std::vector<Wall> walls;
+    sf::Texture bgTexture;
+    std::optional<sf::Sprite> bgSprite;
 
     HealItem healItem;
     float lastHealSpawnTime = 0.f;
@@ -440,6 +526,13 @@ public:
 
     Game() : window(sf::VideoMode({ (unsigned)WINDOW_W, (unsigned)WINDOW_H }), "Roguelike") {
         window.setFramerateLimit(60);
+        if (!bgTexture.loadFromFile("resources/background.png")) {
+            std::cout << "background.png not found" << std::endl;
+        }
+        else {
+            std::cout << "background.png loaded" << std::endl;
+            bgSprite.emplace(bgTexture);
+        }
 
         player = std::make_unique<Player>(WINDOW_W / 2.f, WINDOW_H / 2.f);
 
@@ -897,7 +990,14 @@ private:
     }
 
     void draw() {
-        window.clear(sf::Color(30, 30, 30));
+        window.clear();
+
+        if (bgSprite.has_value()) {
+            window.draw(*bgSprite);
+        }
+        else {
+            window.clear(sf::Color(30, 30, 30));
+        }
 
         sf::RectangleShape wall(sf::Vector2f(WINDOW_W, WALL_THICKNESS));
         wall.setFillColor(sf::Color(100, 100, 100));
