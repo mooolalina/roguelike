@@ -1,5 +1,6 @@
 #include <SFML/Graphics.hpp>
 #include <vector>
+#include <iostream>
 #include <memory>
 #include <random>
 #include <cmath>
@@ -110,9 +111,24 @@ public:
     float doubleDamageTimer = 0.f;
     float freezeTimer = 0.f;
 
-    Player(float x, float y) : Entity(x, y, 15.f, sf::Color::Blue) {
+    sf::Texture texture;
+    std::optional<sf::Sprite> sprite;
+
+    Player(float x, float y) : Entity(x, y, 15.f, sf::Color::Green) {
         this->hp = 100.f;
         this->maxHp = 100.f;
+
+        if (!texture.loadFromFile("resources/player.png")) {
+            std::cout << "Image not found" << std::endl;
+        }
+        else {
+            std::cout << "Image loaded" << std::endl;
+
+            sprite.emplace(texture);
+
+            sf::FloatRect bounds = sprite->getLocalBounds();
+            sprite->setOrigin(sf::Vector2f(bounds.size.x / 2.f, bounds.size.y / 2.f));
+        }
     }
 
     void update(float dt, sf::Vector2f) override {
@@ -143,11 +159,20 @@ public:
             shape.setPosition(pos);
         }
 
-        if (invulnerabilityTimer > 0) {
-            shape.setFillColor(sf::Color(0, 0, 255, 100));
+        if (sprite.has_value()) {
+            sprite->setPosition(pos);
+            if (invulnerabilityTimer > 0) {
+                sprite->setColor(sf::Color(255, 255, 255, 100));
+            }
+            else {
+                sprite->setColor(sf::Color(255, 255, 255, 255));
+            }
         }
-        else {
-            shape.setFillColor(sf::Color::Blue);
+    }
+
+    void draw(sf::RenderWindow& window) override {
+        if (sprite.has_value()) {
+            window.draw(*sprite);
         }
     }
 };
@@ -159,10 +184,24 @@ public:
     sf::Vector2f dir;
     float changeTimer = 0.f;
 
+    sf::Texture texture;
+    std::optional<sf::Sprite> sprite;
+
     Slime(float x, float y) : Entity(x, y, 18.f, sf::Color::Green) {
         std::uniform_real_distribution<float> dist(-1.f, 1.f);
         dir = sf::Vector2f(dist(rng), dist(rng));
         hp = 5.f; //30
+
+        if (!texture.loadFromFile("resources/slime.png")) {
+            std::cout << "slime.png not found" << std::endl;
+        }
+        else {
+            std::cout << "slime.png loaded" << std::endl;
+
+            sprite.emplace(texture);
+            sf::FloatRect bounds = sprite->getLocalBounds();
+            sprite->setOrigin(sf::Vector2f(bounds.size.x / 2.f, bounds.size.y / 2.f));
+        }
     }
 
     void update(float dt, sf::Vector2f playerPos) override {
@@ -192,6 +231,16 @@ public:
         if (pos.y > WINDOW_H - WALL_THICKNESS - radius) { pos.y = WINDOW_H - WALL_THICKNESS - radius; dir.y *= -1; }
 
         shape.setPosition(pos);
+
+        if (sprite.has_value()) {
+            sprite->setPosition(pos);
+        }
+    }
+
+    void draw(sf::RenderWindow& window) override {
+        if (sprite.has_value()) {
+            window.draw(*sprite);
+        }
     }
 };
 
@@ -200,8 +249,22 @@ class Runner : public Entity {
 public:
     float speed = 180.f;
 
+    sf::Texture texture;
+    std::optional<sf::Sprite> sprite;
+
     Runner(float x, float y) : Entity(x, y, 14.f, sf::Color::Red) {
         hp = 5.f; //40
+
+        if (!texture.loadFromFile("resources/runner.png")) {
+            std::cout << "runner.png not found" << std::endl;
+        }
+        else {
+            std::cout << "runner.png loaded" << std::endl;
+
+            sprite.emplace(texture);
+            sf::FloatRect bounds = sprite->getLocalBounds();
+            sprite->setOrigin(sf::Vector2f(bounds.size.x / 2.f, bounds.size.y / 2.f));
+        }
     }
 
     void update(float dt, sf::Vector2f playerPos) override {
@@ -209,18 +272,43 @@ public:
         float len = std::sqrt(dir.x * dir.x + dir.y * dir.y);
         if (len > 0) dir /= len;
         pos += dir * speed * dt;
+
         shape.setPosition(pos);
+
+        if (sprite.has_value()) {
+            sprite->setPosition(pos);
+        }
+    }
+
+    void draw(sf::RenderWindow& window) override {
+        if (sprite.has_value()) {
+            window.draw(*sprite);
+        }
     }
 };
 
 // третий тип (танк)
-class Brute : public Entity {
+class Tank : public Entity {
 public:
     float speed = 100.f;
     float attackCooldown = 0.f;
 
-    Brute(float x, float y) : Entity(x, y, 22.f, sf::Color(255, 140, 0)) {
+    sf::Texture texture;
+    std::optional<sf::Sprite> sprite;
+
+    Tank(float x, float y) : Entity(x, y, 22.f, sf::Color(255, 140, 0)) {
         hp = 5.f; //60
+
+        if (!texture.loadFromFile("resources/tank.png")) {
+            std::cout << "tank.png not found" << std::endl;
+        }
+        else {
+            std::cout << "tank.png loaded" << std::endl;
+
+            sprite.emplace(texture);
+            sf::FloatRect bounds = sprite->getLocalBounds();
+            sprite->setOrigin(sf::Vector2f(bounds.size.x / 2.f, bounds.size.y / 2.f));
+        }
     }
 
     void update(float dt, sf::Vector2f playerPos) override {
@@ -230,7 +318,18 @@ public:
         float len = std::sqrt(dir.x * dir.x + dir.y * dir.y);
         if (len > 0) dir /= len;
         pos += dir * speed * dt;
+
         shape.setPosition(pos);
+
+        if (sprite.has_value()) {
+            sprite->setPosition(pos);
+        }
+    }
+
+    void draw(sf::RenderWindow& window) override {
+        if (sprite.has_value()) {
+            window.draw(*sprite);
+        }
     }
 };
 
@@ -334,10 +433,10 @@ public:
     float gameTime = 0.f;
     int slimesSpawned = 0;
     int runnersSpawned = 0;
-    int brutesSpawned = 0;
+    int tanksSpawned = 0;
 
     float lastRunnerSpawnTime = 0.f;
-    float lastBruteSpawnTime = 0.f;
+    float lastTankSpawnTime = 0.f;
 
     Game() : window(sf::VideoMode({ (unsigned)WINDOW_W, (unsigned)WINDOW_H }), "Roguelike") {
         window.setFramerateLimit(60);
@@ -432,11 +531,11 @@ private:
         runnersSpawned++;
     }
 
-    void spawnBrute() {
+    void spawnTank() {
         std::uniform_real_distribution<float> xDist(100.f, WINDOW_W - 100.f);
         std::uniform_real_distribution<float> yDist(100.f, WINDOW_H - 100.f);
-        enemies.push_back(std::make_unique<Brute>(xDist(rng), yDist(rng)));
-        brutesSpawned++;
+        enemies.push_back(std::make_unique<Tank>(xDist(rng), yDist(rng)));
+        tanksSpawned++;
     }
 
     int countAliveSlimes() {
@@ -471,10 +570,10 @@ private:
             }
         }
 
-        if (brutesSpawned < 2) {
-            if (gameTime - lastBruteSpawnTime >= 30.f) {
-                spawnBrute();
-                lastBruteSpawnTime = gameTime;
+        if (tanksSpawned < 2) {
+            if (gameTime - lastTankSpawnTime >= 30.f) {
+                spawnTank();
+                lastTankSpawnTime = gameTime;
             }
         }
 
@@ -528,9 +627,9 @@ private:
         gameTime = 0.f;
         slimesSpawned = 0;
         runnersSpawned = 0;
-        brutesSpawned = 0;
+        tanksSpawned = 0;
         lastRunnerSpawnTime = 0.f;
-        lastBruteSpawnTime = 0.f;
+        lastTankSpawnTime = 0.f;
 
         healItem.active = false;
         lastHealSpawnTime = 0.f;
@@ -753,7 +852,7 @@ private:
             }
 
             if (e->collidesWith(*player) && player->invulnerabilityTimer <= 0) {
-                if (dynamic_cast<Brute*>(e.get())) {
+                if (dynamic_cast<Tank*>(e.get())) {
                     player->hp -= 50.f;
                     player->invulnerabilityTimer = 1.5f;
                 }
@@ -781,7 +880,7 @@ private:
             if (e->alive) { allEnemiesDead = false; break; }
         }
 
-        if (allEnemiesDead && slimesSpawned == 5 && runnersSpawned == 3 && brutesSpawned == 2 && !gatesOpen) {
+        if (allEnemiesDead && slimesSpawned == 5 && runnersSpawned == 3 && tanksSpawned == 2 && !gatesOpen) {
             gatesOpen = true;
             leftGate.setFillColor(sf::Color::Green);
             rightGate.setFillColor(sf::Color::Green);
