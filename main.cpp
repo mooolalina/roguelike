@@ -505,7 +505,10 @@ public:
     float lastFreezeSpawnTime = 0.f;
     float freezeSpawnInterval = 50.f;
 
-    sf::RectangleShape healthBar, healthBarBg;
+    sf::Texture hpBgTexture;
+    sf::Texture hpFillTexture;
+    std::optional<sf::Sprite> hpBgSprite;
+    std::optional<sf::Sprite> hpFillSprite;
 
     sf::RectangleShape leftGate, rightGate;
     bool gatesOpen = false;
@@ -540,13 +543,18 @@ public:
         spawnSlime();
         spawnSlime();
 
-        healthBarBg.setSize(sf::Vector2f(200.f, 20.f));
-        healthBarBg.setPosition(sf::Vector2f(10.f, 10.f));
-        healthBarBg.setFillColor(sf::Color(50, 50, 50));
+        if (hpBgTexture.loadFromFile("resources/hp_bar_bg.png")) {
+            hpBgSprite.emplace(hpBgTexture);
+            hpBgSprite->setPosition(sf::Vector2f(10.f, 10.f));
+        }
 
-        healthBar.setSize(sf::Vector2f(200.f, 20.f));
-        healthBar.setPosition(sf::Vector2f(10.f, 10.f));
-        healthBar.setFillColor(sf::Color::Green);
+        if (hpFillTexture.loadFromFile("resources/hp_bar_fill.png")) {
+            hpFillSprite.emplace(hpFillTexture);
+            //подправить шкалу, чтобы ровно встала
+            hpFillSprite->setPosition(sf::Vector2f(10.f, 30.f));
+
+            hpFillSprite->setScale(sf::Vector2f(2.f, 2.f));
+        }
 
         leftGate.setSize(sf::Vector2f(WALL_THICKNESS, TILE_SIZE * 4));
         leftGate.setPosition(sf::Vector2f(0.f, WINDOW_H / 2.f - TILE_SIZE * 2));
@@ -984,9 +992,6 @@ private:
                 victory = true;
             }
         }
-
-        healthBar.setSize(sf::Vector2f(200.f * (player->hp / player->maxHp), 20.f));
-        healthBar.setFillColor(player->hp > 50 ? sf::Color::Green : player->hp > 20 ? sf::Color::Yellow : sf::Color::Red);
     }
 
     void draw() {
@@ -1025,8 +1030,21 @@ private:
         for (auto& e : enemies) if (e->alive) e->draw(window);
         if (!gameOver && !victory) player->draw(window);
 
-        window.draw(healthBarBg);
-        window.draw(healthBar);
+        if (hpBgSprite.has_value() && hpFillSprite.has_value()) {
+            float hpPercent = player->hp / player->maxHp;
+            if (hpPercent < 0.f) hpPercent = 0.f;
+
+            sf::Vector2u fullSize = hpFillTexture.getSize();
+
+            sf::IntRect cropRect;
+            cropRect.position = sf::Vector2i(0, 0);
+            cropRect.size = sf::Vector2i(static_cast<int>(fullSize.x * hpPercent), fullSize.y);
+
+            hpFillSprite->setTextureRect(cropRect);
+
+            window.draw(*hpBgSprite);
+            window.draw(*hpFillSprite);
+        }
 
         if (player->doubleDamageTimer > 0.f) {
             bool drawIcon = true;
