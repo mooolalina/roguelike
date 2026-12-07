@@ -492,6 +492,10 @@ public:
     std::vector<Wall> walls;
     sf::Texture bgTexture;
     std::optional<sf::Sprite> bgSprite;
+    sf::Texture buffDamageTex;
+    sf::Texture buffFreezeTex;
+    std::optional<sf::Sprite> buffDamageSprite;
+    std::optional<sf::Sprite> buffFreezeSprite;
 
     HealItem healItem;
     float lastHealSpawnTime = 0.f;
@@ -499,11 +503,11 @@ public:
 
     DamageItem damageItem;
     float lastDamageSpawnTime = 0.f;
-    float damageSpawnInterval = 40.f;
+    float damageSpawnInterval = 40.f; //40
 
     FreezeItem freezeItem;
     float lastFreezeSpawnTime = 0.f;
-    float freezeSpawnInterval = 50.f;
+    float freezeSpawnInterval = 50.f; //50
 
     sf::Texture hpBgTexture;
     sf::Texture hpFillTexture;
@@ -554,6 +558,16 @@ public:
             hpFillSprite->setPosition(sf::Vector2f(10.f, 30.f));
 
             hpFillSprite->setScale(sf::Vector2f(2.f, 2.f));
+        }
+
+        if (buffDamageTex.loadFromFile("resources/DamageItem.png")) {
+            std::cout << "DamageItem.png loaded" << std::endl;
+            buffDamageSprite.emplace(buffDamageTex);
+        }
+
+        if (buffFreezeTex.loadFromFile("resources/FreezeItem.png")) {
+            std::cout << "FreezeItem.png loaded" << std::endl;
+            buffFreezeSprite.emplace(buffFreezeTex);
         }
 
         leftGate.setSize(sf::Vector2f(WALL_THICKNESS, TILE_SIZE * 4));
@@ -1054,10 +1068,16 @@ private:
             }
 
             if (drawIcon) {
-                sf::RectangleShape buffIcon(sf::Vector2f(20.f, 20.f));
-                buffIcon.setPosition(sf::Vector2f(10.f, 40.f));
-                buffIcon.setFillColor(sf::Color::Cyan);
-                window.draw(buffIcon);
+                if (buffDamageSprite.has_value()) {
+                    buffDamageSprite->setPosition(sf::Vector2f(8.f, 80.f));
+                    window.draw(*buffDamageSprite);
+                }
+                else {
+                    sf::RectangleShape fallback(sf::Vector2f(20.f, 20.f));
+                    fallback.setPosition(sf::Vector2f(8.f, 80.f));
+                    fallback.setFillColor(sf::Color::Cyan);
+                    window.draw(fallback);
+                }
             }
         }
 
@@ -1069,10 +1089,16 @@ private:
             }
 
             if (drawIcon) {
-                sf::RectangleShape buffIcon(sf::Vector2f(20.f, 20.f));
-                buffIcon.setPosition(sf::Vector2f(10.f, 70.f));
-                buffIcon.setFillColor(sf::Color::Yellow);
-                window.draw(buffIcon);
+                if (buffFreezeSprite.has_value()) {
+                    buffFreezeSprite->setPosition(sf::Vector2f(5.5f, 120.f));
+                    window.draw(*buffFreezeSprite);
+                }
+                else {
+                    sf::RectangleShape fallback(sf::Vector2f(20.f, 20.f));
+                    fallback.setPosition(sf::Vector2f(5.5f, 120.f));
+                    fallback.setFillColor(sf::Color::Yellow);
+                    window.draw(fallback);
+                }
             }
         }
 
