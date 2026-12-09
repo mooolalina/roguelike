@@ -14,6 +14,8 @@ const float WINDOW_H = 600;
 const float WALL_THICKNESS = 20;
 const float TILE_SIZE = 40.f;
 
+enum class GameState { Menu, Playing, GameOver, Victory };
+
 std::mt19937 rng(std::random_device{}());
 
 // стены
@@ -487,6 +489,16 @@ public:
 class Game {
 public:
     sf::RenderWindow window;
+
+    GameState currentState = GameState::Menu;
+
+    sf::Texture menuLogoTex;
+    std::optional<sf::Sprite> menuLogoSprite;
+    sf::Texture menuStartTex;
+    std::optional<sf::Sprite> menuStartSprite;
+    sf::Texture menuQuitTex;
+    std::optional<sf::Sprite> menuQuitSprite;
+
     std::unique_ptr<Player> player;
     std::vector<std::unique_ptr<Entity>> enemies;
     std::vector<Projectile> projectiles;
@@ -515,6 +527,8 @@ public:
     sf::SoundBuffer deathBuffer;
     std::optional<sf::Sound> deathSound;
     sf::Music bgLossMusic;
+
+    sf::Music menuMusic;
 
     HealItem healItem;
     float lastHealSpawnTime = 0.f;
@@ -552,6 +566,7 @@ public:
 
     Game() : window(sf::VideoMode({ (unsigned)WINDOW_W, (unsigned)WINDOW_H }), "Roguelike") {
         window.setFramerateLimit(60);
+        //фон для игры:
         if (!bgTexture.loadFromFile("resources/background.png")) {
             std::cout << "background.png not found" << std::endl;
         }
@@ -560,14 +575,22 @@ public:
             bgSprite.emplace(bgTexture);
         }
 
+        //звуки для игры:
+        if (!menuMusic.openFromFile("resources/menu.wav")) {
+            std::cout << "menu.wav not found" << std::endl;
+        }
+        else {
+            menuMusic.setLooping(true);
+            menuMusic.setVolume(50.f);  // громкость
+            menuMusic.play();
+        }
+
         if (!bgMusic.openFromFile("resources/bg.wav")) {
             std::cout << "bg.wav not found" << std::endl;
         }
         else {
-            std::cout << "bg.wav loaded" << std::endl;
             bgMusic.setLooping(true);
-            bgMusic.setVolume(50.f); // громкость
-            bgMusic.play();
+            bgMusic.setVolume(50.f);
         }
 
         if (!damageBuffer.loadFromFile("resources/damage_player.wav")) {
@@ -627,12 +650,36 @@ public:
             bgLossMusic.setVolume(70.f); // громкость
         }
 
+        //менюшка: лого, старт и выход (картинками)
+        if (menuLogoTex.loadFromFile("resources/logo.png")) {
+            menuLogoSprite.emplace(menuLogoTex);
+            sf::FloatRect bounds = menuLogoSprite->getLocalBounds();
+            menuLogoSprite->setOrigin(sf::Vector2f(bounds.size.x / 2.f, bounds.size.y / 2.f));
+            menuLogoSprite->setPosition(sf::Vector2f(WINDOW_W / 2.f, 150.f));
+            menuLogoSprite->setScale(sf::Vector2f(1.5f, 1.5f));
+        }
+
+        if (menuStartTex.loadFromFile("resources/play.png")) {
+            menuStartSprite.emplace(menuStartTex);
+            sf::FloatRect bounds = menuStartSprite->getLocalBounds();
+            menuStartSprite->setOrigin(sf::Vector2f(bounds.size.x / 2.f, bounds.size.y / 2.f));
+            menuStartSprite->setPosition(sf::Vector2f(WINDOW_W / 2.f, 350.f));
+        }
+
+        if (menuQuitTex.loadFromFile("resources/quit.png")) {
+            menuQuitSprite.emplace(menuQuitTex);
+            sf::FloatRect bounds = menuQuitSprite->getLocalBounds();
+            menuQuitSprite->setOrigin(sf::Vector2f(bounds.size.x / 2.f, bounds.size.y / 2.f));
+            menuQuitSprite->setPosition(sf::Vector2f(WINDOW_W / 2.f, 450.f));
+        }
+
         player = std::make_unique<Player>(WINDOW_W / 2.f, WINDOW_H / 2.f);
 
         spawnWalls();
         spawnSlime();
         spawnSlime();
 
+        //текстуры для всяких штук в игре:
         if (hpBgTexture.loadFromFile("resources/hp_bar_bg.png")) {
             hpBgSprite.emplace(hpBgTexture);
             hpBgSprite->setPosition(sf::Vector2f(10.f, 10.f));
@@ -664,6 +711,7 @@ public:
         rightGate.setPosition(sf::Vector2f(WINDOW_W - WALL_THICKNESS, WINDOW_H / 2.f - TILE_SIZE * 2));
         rightGate.setFillColor(sf::Color(100, 100, 100));
 
+        //экран победы (пока так):
         if (font.openFromFile("resources/arialmt.ttf")) {
             victoryText.emplace(font, L"WIN!!!", 80);
             victoryText->setFillColor(sf::Color::Green);
@@ -803,13 +851,37 @@ private:
     void handleEvents() {
         while (const std::optional event = window.pollEvent()) {
             if (event->is<sf::Event::Closed>()) window.close();
-            if (event->is<sf::Event::KeyPressed>() && event->getIf<sf::Event::KeyPressed>()->code == sf::Keyboard::Key::R) {
-                resetGame();
+
+            if (currentState == GameState::Menu) {
+                if (event->is<sf::Event::MouseButtonPressed>()) {
+                    auto* mouseEvent = event->getIf<sf::Event::MouseButtonPressed>();
+                    if (mouseEvent->button == sf::Mouse::Button::Left) {
+                        sf::Vector2f mousePos(static_cast<float>(mouseEvent->position.x), static_cast<float>(mouseEvent->position.y));
+
+                        if (menuStartSprite.has_value() && menuStartSprite->getGlobalBounds().contains(mousePos)) {
+                            currentState = GameState::Playing;
+                            menuMusic.stop();
+                            bgMusic.play();
+                            resetGame();
+                        }
+
+                        if (menuQuitSprite.has_value() && menuQuitSprite->getGlobalBounds().contains(mousePos)) {
+                            window.close();
+                        }
+                    }
+                }
+            }
+
+            if (currentState != GameState::Menu) {
+                if (event->is<sf::Event::KeyPressed>() && event->getIf<sf::Event::KeyPressed>()->code == sf::Keyboard::Key::R) {
+                    resetGame();
+                }
             }
         }
     }
 
     void resetGame() {
+        currentState = GameState::Playing;
         player->pos = sf::Vector2f(WINDOW_W / 2.f, WINDOW_H / 2.f);
         player->hp = player->maxHp;
         player->invulnerabilityTimer = 0;
@@ -847,6 +919,7 @@ private:
         spawnSlime();
         spawnSlime();
 
+        menuMusic.stop();
         bgMusic.play();
     }
 
@@ -923,6 +996,7 @@ private:
     }
 
     void update(float dt) {
+        if (currentState == GameState::Menu) return;
         if (gameOver || victory) return;
 
         handleSpawning(dt);
@@ -1082,6 +1156,7 @@ private:
                     player->hp = 0;
                     if (!gameOver) {
                         gameOver = true;
+                        currentState = GameState::GameOver;
                         bgMusic.stop();
                         bgLossMusic.play();
                         if (deathSound.has_value()) {
@@ -1110,12 +1185,24 @@ private:
         if (gatesOpen) {
             if (player->shape.getGlobalBounds().findIntersection(leftGate.getGlobalBounds()) || player->shape.getGlobalBounds().findIntersection(rightGate.getGlobalBounds())) {
                 victory = true;
+                currentState = GameState::Victory;
             }
         }
     }
 
     void draw() {
         window.clear();
+
+        if (currentState == GameState::Menu) {
+            if (bgSprite.has_value()) window.draw(*bgSprite);
+
+            if (menuLogoSprite.has_value()) window.draw(*menuLogoSprite);
+            if (menuStartSprite.has_value()) window.draw(*menuStartSprite);
+            if (menuQuitSprite.has_value()) window.draw(*menuQuitSprite);
+
+            window.display();
+            return;
+        }
 
         if (bgSprite.has_value()) {
             window.draw(*bgSprite);
