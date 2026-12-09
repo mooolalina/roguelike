@@ -512,6 +512,10 @@ public:
     sf::SoundBuffer bonusFreezeBuffer;
     std::optional<sf::Sound> bonusFreezeSound;
 
+    sf::SoundBuffer deathBuffer;
+    std::optional<sf::Sound> deathSound;
+    sf::Music bgLossMusic;
+
     HealItem healItem;
     float lastHealSpawnTime = 0.f;
     float healSpawnInterval = 30.f;
@@ -606,6 +610,21 @@ public:
         else {
             bonusFreezeSound.emplace(bonusFreezeBuffer);
             bonusFreezeSound->setVolume(80.f); // громкость
+        }
+
+        if (!deathBuffer.loadFromFile("resources/death.wav")) {
+            std::cout << "death.wav not found" << std::endl;
+        }
+        else {
+            deathSound.emplace(deathBuffer);
+            deathSound->setVolume(100.f); // громкость
+        }
+
+        if (!bgLossMusic.openFromFile("resources/bg_loss.wav")) {
+            std::cout << "bg_loss.wav not found" << std::endl;
+        }
+        else {
+            bgLossMusic.setVolume(70.f); // громкость
         }
 
         player = std::make_unique<Player>(WINDOW_W / 2.f, WINDOW_H / 2.f);
@@ -1064,6 +1083,10 @@ private:
                     if (!gameOver) {
                         gameOver = true;
                         bgMusic.stop();
+                        bgLossMusic.play();
+                        if (deathSound.has_value()) {
+                            deathSound->play();
+                        }
                     }
                 }
             }
