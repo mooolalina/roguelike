@@ -505,6 +505,13 @@ public:
     sf::SoundBuffer enemyDamageBuffer;
     std::optional<sf::Sound> enemyDamageSound;
 
+    sf::SoundBuffer bonusHealthBuffer;
+    std::optional<sf::Sound> bonusHealthSound;
+    sf::SoundBuffer bonusDamageBuffer;
+    std::optional<sf::Sound> bonusDamageSound;
+    sf::SoundBuffer bonusFreezeBuffer;
+    std::optional<sf::Sound> bonusFreezeSound;
+
     HealItem healItem;
     float lastHealSpawnTime = 0.f;
     float healSpawnInterval = 30.f;
@@ -575,6 +582,30 @@ public:
             std::cout << "damage_enemy.wav loaded" << std::endl;
             enemyDamageSound.emplace(enemyDamageBuffer);
             enemyDamageSound->setVolume(80.f); // громкость
+        }
+
+        if (!bonusHealthBuffer.loadFromFile("resources/bonus_health.wav")) {
+            std::cout << "bonus_health.wav not found" << std::endl;
+        }
+        else {
+            bonusHealthSound.emplace(bonusHealthBuffer);
+            bonusHealthSound->setVolume(80.f); // громкость
+        }
+
+        if (!bonusDamageBuffer.loadFromFile("resources/bonus_damage.wav")) {
+            std::cout << "bonus_damage.wav not found" << std::endl;
+        }
+        else {
+            bonusDamageSound.emplace(bonusDamageBuffer);
+            bonusDamageSound->setVolume(80.f); // громкость
+        }
+
+        if (!bonusFreezeBuffer.loadFromFile("resources/bonus_freeze.wav")) {
+            std::cout << "bonus_freeze.wav not found" << std::endl;
+        }
+        else {
+            bonusFreezeSound.emplace(bonusFreezeBuffer);
+            bonusFreezeSound->setVolume(80.f); // громкость
         }
 
         player = std::make_unique<Player>(WINDOW_W / 2.f, WINDOW_H / 2.f);
@@ -907,6 +938,7 @@ private:
                 player->hp += 25.f;
                 if (player->hp > player->maxHp) player->hp = player->maxHp;
                 healItem.active = false;
+                if (bonusHealthSound.has_value()) bonusHealthSound->play();
             }
         }
 
@@ -920,6 +952,7 @@ private:
                 player->doubleDamageTimer = 10.f;
                 player->damageMultiplier = 2.f;
                 damageItem.active = false;
+                if (bonusDamageSound.has_value()) bonusDamageSound->play();
             }
         }
 
@@ -932,6 +965,7 @@ private:
             if (dist < player->radius + 15.f) {
                 player->freezeTimer = 10.f;
                 freezeItem.active = false;
+                if (bonusFreezeSound.has_value()) bonusFreezeSound->play();
             }
         }
 
