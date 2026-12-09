@@ -1,4 +1,5 @@
 #include <SFML/Graphics.hpp>
+#include <SFML/Audio.hpp>
 #include <vector>
 #include <iostream>
 #include <memory>
@@ -490,12 +491,19 @@ public:
     std::vector<std::unique_ptr<Entity>> enemies;
     std::vector<Projectile> projectiles;
     std::vector<Wall> walls;
+
     sf::Texture bgTexture;
     std::optional<sf::Sprite> bgSprite;
     sf::Texture buffDamageTex;
     sf::Texture buffFreezeTex;
     std::optional<sf::Sprite> buffDamageSprite;
     std::optional<sf::Sprite> buffFreezeSprite;
+
+    sf::Music bgMusic;
+    sf::SoundBuffer damageBuffer;
+    std::optional<sf::Sound> damageSound;
+    sf::SoundBuffer enemyDamageBuffer;
+    std::optional<sf::Sound> enemyDamageSound;
 
     HealItem healItem;
     float lastHealSpawnTime = 0.f;
@@ -539,6 +547,34 @@ public:
         else {
             std::cout << "background.png loaded" << std::endl;
             bgSprite.emplace(bgTexture);
+        }
+
+        if (!bgMusic.openFromFile("resources/bg.wav")) {
+            std::cout << "bg.wav not found" << std::endl;
+        }
+        else {
+            std::cout << "bg.wav loaded" << std::endl;
+            bgMusic.setLooping(true);
+            bgMusic.setVolume(50.f); // громкость
+            bgMusic.play();
+        }
+
+        if (!damageBuffer.loadFromFile("resources/damage_player.wav")) {
+            std::cout << "damage_player.wav not found" << std::endl;
+        }
+        else {
+            std::cout << "damage_player.wav loaded" << std::endl;
+            damageSound.emplace(damageBuffer);
+            damageSound->setVolume(80.f); // громкость
+        }
+
+        if (!enemyDamageBuffer.loadFromFile("resources/damage_enemy.wav")) {
+            std::cout << "damage_enemy.wav not found" << std::endl;
+        }
+        else {
+            std::cout << "damage_enemy.wav loaded" << std::endl;
+            enemyDamageSound.emplace(enemyDamageBuffer);
+            enemyDamageSound->setVolume(80.f); // громкость
         }
 
         player = std::make_unique<Player>(WINDOW_W / 2.f, WINDOW_H / 2.f);
@@ -760,6 +796,8 @@ private:
         spawnWalls();
         spawnSlime();
         spawnSlime();
+
+        bgMusic.play();
     }
 
     void resolveEnemyCollisions() {
@@ -928,6 +966,10 @@ private:
                     p.alive = false;
                     e->hp -= p.damage;
 
+                    if (enemyDamageSound.has_value()) {
+                        enemyDamageSound->play();
+                    }
+
                     if (e->hp <= 0) {
                         e->alive = false;
                     }
@@ -967,6 +1009,10 @@ private:
             }
 
             if (e->collidesWith(*player) && player->invulnerabilityTimer <= 0) {
+                if (damageSound.has_value()) {
+                    damageSound->play();
+                }
+                
                 if (dynamic_cast<Tank*>(e.get())) {
                     player->hp -= 50.f;
                     player->invulnerabilityTimer = 1.5f;
@@ -981,7 +1027,10 @@ private:
                 }
                 if (player->hp <= 0) {
                     player->hp = 0;
-                    gameOver = true;
+                    if (!gameOver) {
+                        gameOver = true;
+                        bgMusic.stop();
+                    }
                 }
             }
         }
