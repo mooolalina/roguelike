@@ -536,8 +536,8 @@ public:
     sf::SoundBuffer deathBuffer;
     std::optional<sf::Sound> deathSound;
     sf::Music bgLossMusic;
-
     sf::Music menuMusic;
+    sf::Music bgWinMusic;
 
     std::optional<sf::Text> pauseText;
     std::optional<sf::Text> deathText;
@@ -603,6 +603,13 @@ public:
         else {
             bgMusic.setLooping(true);
             bgMusic.setVolume(50.f);
+        }
+
+        if (!bgWinMusic.openFromFile("resources/bg_win.wav")) {
+            std::cout << "bg_win.wav not found" << std::endl;
+        }
+        else {
+            bgWinMusic.setVolume(70.f);
         }
 
         if (!damageBuffer.loadFromFile("resources/damage_player.wav")) {
@@ -757,7 +764,7 @@ public:
             victoryText->setFillColor(sf::Color::Green);
             sf::FloatRect textRect = victoryText->getLocalBounds();
             victoryText->setOrigin(sf::Vector2f(textRect.position.x + textRect.size.x / 2.f, textRect.position.y + textRect.size.y / 2.f));
-            victoryText->setPosition(sf::Vector2f(WINDOW_W / 2.f, WINDOW_H / 2.f));
+            victoryText->setPosition(sf::Vector2f(WINDOW_W / 2.f, 200.f));
 
             pauseText.emplace(font, L"PAUSE", 80);
             pauseText->setFillColor(sf::Color::White);
@@ -944,6 +951,22 @@ private:
                             projectiles.clear();
                         }
                     }
+
+                    if (currentState == GameState::Victory) {
+                        if (gameOverResetSprite.has_value() && gameOverResetSprite->getGlobalBounds().contains(mousePos)) {
+                            resetGame();
+                        }
+                        if (gameOverExitSprite.has_value() && gameOverExitSprite->getGlobalBounds().contains(mousePos)) {
+                            currentState = GameState::Menu;
+                            victory = false;
+                            bgMusic.stop();
+                            bgWinMusic.stop();
+                            menuMusic.play();
+                            enemies.clear();
+                            projectiles.clear();
+                        }
+                    }
+
                     if (currentState == GameState::Paused) {
                         if (pauseResumeSprite.has_value() && pauseResumeSprite->getGlobalBounds().contains(mousePos)) {
                             currentState = GameState::Playing;
@@ -1009,6 +1032,8 @@ private:
         spawnSlime();
 
         menuMusic.stop();
+        bgLossMusic.stop();
+        bgWinMusic.stop();
         bgMusic.play();
     }
 
@@ -1275,6 +1300,8 @@ private:
             if (player->shape.getGlobalBounds().findIntersection(leftGate.getGlobalBounds()) || player->shape.getGlobalBounds().findIntersection(rightGate.getGlobalBounds())) {
                 victory = true;
                 currentState = GameState::Victory;
+                bgMusic.stop();
+                bgWinMusic.play();
             }
         }
     }
@@ -1421,6 +1448,12 @@ private:
 
             if (victoryText.has_value()) {
                 window.draw(*victoryText);
+            }
+            if (gameOverResetSprite.has_value()) {
+                window.draw(*gameOverResetSprite);
+            }
+            if (gameOverExitSprite.has_value()) {
+                window.draw(*gameOverExitSprite);
             }
         }
 
