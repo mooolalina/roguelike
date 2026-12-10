@@ -14,7 +14,7 @@ const float WINDOW_H = 600;
 const float WALL_THICKNESS = 20;
 const float TILE_SIZE = 40.f;
 
-enum class GameState { Menu, Playing, GameOver, Victory };
+enum class GameState { Menu, Playing, GameOver, Victory, Paused };
 
 std::mt19937 rng(std::random_device{}());
 
@@ -498,6 +498,10 @@ public:
     std::optional<sf::Sprite> menuStartSprite;
     sf::Texture menuQuitTex;
     std::optional<sf::Sprite> menuQuitSprite;
+    sf::Texture pauseResumeTex;
+    std::optional<sf::Sprite> pauseResumeSprite;
+    sf::Texture pauseQuitTex;
+    std::optional<sf::Sprite> pauseQuitSprite;
 
     sf::Texture gameOverResetTex;
     std::optional<sf::Sprite> gameOverResetSprite;
@@ -534,6 +538,9 @@ public:
     sf::Music bgLossMusic;
 
     sf::Music menuMusic;
+
+    std::optional<sf::Text> pauseText;
+    std::optional<sf::Text> deathText;
 
     HealItem healItem;
     float lastHealSpawnTime = 0.f;
@@ -692,6 +699,20 @@ public:
             gameOverExitSprite->setPosition(sf::Vector2f(WINDOW_W / 2.f, 450.f));
         }
 
+        if (pauseResumeTex.loadFromFile("resources/pause.png")) {
+            pauseResumeSprite.emplace(pauseResumeTex);
+            sf::FloatRect bounds = pauseResumeSprite->getLocalBounds();
+            pauseResumeSprite->setOrigin(sf::Vector2f(bounds.size.x / 2.f, bounds.size.y / 2.f));
+            pauseResumeSprite->setPosition(sf::Vector2f(WINDOW_W / 2.f, 350.f));
+        }
+
+        if (pauseQuitTex.loadFromFile("resources/quit.png")) {
+            pauseQuitSprite.emplace(pauseQuitTex);
+            sf::FloatRect bounds = pauseQuitSprite->getLocalBounds();
+            pauseQuitSprite->setOrigin(sf::Vector2f(bounds.size.x / 2.f, bounds.size.y / 2.f));
+            pauseQuitSprite->setPosition(sf::Vector2f(WINDOW_W / 2.f, 450.f));
+        }
+
         player = std::make_unique<Player>(WINDOW_W / 2.f, WINDOW_H / 2.f);
 
         spawnWalls();
@@ -737,6 +758,18 @@ public:
             sf::FloatRect textRect = victoryText->getLocalBounds();
             victoryText->setOrigin(sf::Vector2f(textRect.position.x + textRect.size.x / 2.f, textRect.position.y + textRect.size.y / 2.f));
             victoryText->setPosition(sf::Vector2f(WINDOW_W / 2.f, WINDOW_H / 2.f));
+
+            pauseText.emplace(font, L"PAUSE", 80);
+            pauseText->setFillColor(sf::Color::White);
+            sf::FloatRect pRect = pauseText->getLocalBounds();
+            pauseText->setOrigin(sf::Vector2f(pRect.position.x + pRect.size.x / 2.f, pRect.position.y + pRect.size.y / 2.f));
+            pauseText->setPosition(sf::Vector2f(WINDOW_W / 2.f, 200.f));
+
+            deathText.emplace(font, L"YOU DIED", 80);
+            deathText->setFillColor(sf::Color::Red);
+            sf::FloatRect dRect = deathText->getLocalBounds();
+            deathText->setOrigin(sf::Vector2f(dRect.position.x + dRect.size.x / 2.f, dRect.position.y + dRect.size.y / 2.f));
+            deathText->setPosition(sf::Vector2f(WINDOW_W / 2.f, 200.f));
         }
     }
 
@@ -870,11 +903,23 @@ private:
     void handleEvents() {
         while (const std::optional event = window.pollEvent()) {
             if (event->is<sf::Event::Closed>()) window.close();
+
+            if (event->is<sf::Event::KeyPressed>() && event->getIf<sf::Event::KeyPressed>()->code == sf::Keyboard::Key::Escape) {
+                if (currentState == GameState::Playing) {
+                    currentState = GameState::Paused;
+                    bgMusic.pause();
+                }
+                else if (currentState == GameState::Paused) {
+                    currentState = GameState::Playing;
+                    bgMusic.play();
+                }
+            }
+
             if (event->is<sf::Event::MouseButtonPressed>()) {
                 auto* mouseEvent = event->getIf<sf::Event::MouseButtonPressed>();
-
                 if (mouseEvent->button == sf::Mouse::Button::Left) {
                     sf::Vector2f mousePos(static_cast<float>(mouseEvent->position.x), static_cast<float>(mouseEvent->position.y));
+
                     if (currentState == GameState::Menu) {
                         if (menuStartSprite.has_value() && menuStartSprite->getGlobalBounds().contains(mousePos)) {
                             resetGame();
@@ -892,11 +937,22 @@ private:
                         if (gameOverExitSprite.has_value() && gameOverExitSprite->getGlobalBounds().contains(mousePos)) {
                             currentState = GameState::Menu;
                             gameOver = false;
-
                             bgLossMusic.stop();
                             bgMusic.stop();
                             menuMusic.play();
-
+                            enemies.clear();
+                            projectiles.clear();
+                        }
+                    }
+                    if (currentState == GameState::Paused) {
+                        if (pauseResumeSprite.has_value() && pauseResumeSprite->getGlobalBounds().contains(mousePos)) {
+                            currentState = GameState::Playing;
+                            bgMusic.play();
+                        }
+                        if (pauseQuitSprite.has_value() && pauseQuitSprite->getGlobalBounds().contains(mousePos)) {
+                            currentState = GameState::Menu;
+                            bgMusic.stop();
+                            menuMusic.play();
                             enemies.clear();
                             projectiles.clear();
                         }
@@ -904,7 +960,7 @@ private:
                 }
             }
 
-            if (currentState != GameState::Menu) {
+            if (currentState != GameState::Menu && currentState != GameState::Paused) {
                 if (event->is<sf::Event::KeyPressed>() && event->getIf<sf::Event::KeyPressed>()->code == sf::Keyboard::Key::R) {
                     bgLossMusic.stop();
                     resetGame();
@@ -1029,7 +1085,7 @@ private:
     }
 
     void update(float dt) {
-        if (currentState == GameState::Menu) return;
+        if (currentState == GameState::Menu || currentState == GameState::Paused) return;
         if (gameOver || victory) return;
 
         handleSpawning(dt);
@@ -1332,11 +1388,29 @@ private:
             sf::RectangleShape overlay(sf::Vector2f(WINDOW_W, WINDOW_H));
             overlay.setFillColor(sf::Color(0, 0, 0, 180));
             window.draw(overlay);
+            if (deathText.has_value()) {
+                window.draw(*deathText);
+            }
             if (gameOverResetSprite.has_value()) {
                 window.draw(*gameOverResetSprite);
             }
             if (gameOverExitSprite.has_value()) {
                 window.draw(*gameOverExitSprite);
+            }
+        }
+
+        if (currentState == GameState::Paused) {
+            sf::RectangleShape overlay(sf::Vector2f(WINDOW_W, WINDOW_H));
+            overlay.setFillColor(sf::Color(0, 0, 0, 150));
+            window.draw(overlay);
+            if (pauseText.has_value()) {
+                window.draw(*pauseText);
+            }
+            if (pauseResumeSprite.has_value()) {
+                window.draw(*pauseResumeSprite);
+            }
+            if (pauseQuitSprite.has_value()) {
+                window.draw(*pauseQuitSprite);
             }
         }
 
